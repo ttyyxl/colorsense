@@ -8,5 +8,6 @@ pillow
 numpy
 scikit-learn
 onnxruntime
+rembg[cpu]==2.0.88
 torch
 torchvision
