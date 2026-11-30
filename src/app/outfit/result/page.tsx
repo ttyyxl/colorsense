@@ -10,7 +10,10 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { FooterGradient } from "@/components/home/FooterGradient";
 import { useAuth } from "@/lib/useAuth";
 import { getAuthToken } from "@/lib/client/api";
-import type { OutfitHistoryRecord, OutfitInspirationApiResponse, OutfitInspirationRequest, OutfitInspirationResult } from "@/lib/outfit-types";
+import type { OutfitHistoryRecord, OutfitInspirationApiResponse, OutfitInspirationRequest, OutfitInspirationResult, OutfitItemSlot, OutfitLookResult } from "@/lib/outfit-types";
+import { EMPTY_RESULT, normalizeOutfitResult } from "@/lib/outfit-types";
+import { itemRecommendationToText } from "@/lib/outfit-ai-types";
+import { washHex } from "@/lib/garment-style";
 
 interface StoredOutfitResult {
   request: OutfitInspirationRequest;
@@ -33,21 +36,6 @@ const EMPTY_REQUEST: OutfitInspirationRequest = {
   occasion: "",
   mood: "",
   weather: null,
-};
-
-const EMPTY_RESULT: OutfitInspirationResult = {
-  theme: "",
-  color_palette: [],
-  item_recommendations: {
-    top: "",
-    bottom: "",
-    outerwear: "",
-    shoes: "",
-    bag: "",
-    accessories: "",
-  },
-  makeup_advice: "",
-  reason: "",
 };
 
 function asString(value: unknown) {
@@ -86,24 +74,9 @@ function normalizeRequest(request: Partial<OutfitInspirationRequest> | null | un
   };
 }
 
-function normalizeResult(result: Partial<OutfitInspirationResult> | null | undefined): OutfitInspirationResult {
-  const itemRecommendations = (result?.item_recommendations ?? {}) as Partial<OutfitInspirationResult["item_recommendations"]>;
-
-  return {
-    ...EMPTY_RESULT,
-    theme: asString(result?.theme),
-    color_palette: asStringList(result?.color_palette),
-    item_recommendations: {
-      top: asString(itemRecommendations.top),
-      bottom: asString(itemRecommendations.bottom),
-      outerwear: asString(itemRecommendations.outerwear),
-      shoes: asString(itemRecommendations.shoes),
-      bag: asString(itemRecommendations.bag),
-      accessories: asString(itemRecommendations.accessories),
-    },
-    makeup_advice: asString(result?.makeup_advice),
-    reason: asString(result?.reason),
-  };
+function normalizeResult(result: unknown): OutfitInspirationResult {
+  // 新格式 { looks: [...] } 与旧的单套对象统一归一化
+  return normalizeOutfitResult(result);
 }
 
 function normalizeStoredResult(raw: unknown): StoredOutfitResult | null {
@@ -195,6 +168,7 @@ function OutfitResultContent() {
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [activeLook, setActiveLook] = useState(0);
   const recordId = searchParams.get("id")?.trim() ?? "";
 
   useEffect(() => {
@@ -330,9 +304,13 @@ function OutfitResultContent() {
     setError("");
 
     try {
+      const token = await getAuthToken();
       const response = await fetch("/api/outfit-inspiration", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify(request),
       });
       const payload = (await response.json()) as OutfitInspirationApiResponse;
@@ -380,7 +358,11 @@ function OutfitResultContent() {
 
   const request = stored?.request ?? EMPTY_REQUEST;
   const result = stored?.result ?? EMPTY_RESULT;
-  const hasResult = Boolean(stored && result.theme);
+  const lookCount = result.looks.length;
+  // 切换记录/重新生成后方案数可能变化，夹紧当前选中下标
+  const safeLookIndex = Math.min(activeLook, Math.max(lookCount - 1, 0));
+  const look: OutfitLookResult = result.looks[safeLookIndex] ?? EMPTY_RESULT.looks[0];
+  const hasResult = Boolean(stored && lookCount > 0 && look.theme);
 
   return (
     <ProtectedRoute>
@@ -407,11 +389,37 @@ function OutfitResultContent() {
                     <Sparkles className="h-4 w-4" aria-hidden="true" />
                     穿搭灵感结果
                   </p>
-                  <h1 className="mt-4 text-3xl font-bold">{result.theme || "穿搭结果"}</h1>
+                  <h1 className="mt-4 text-3xl font-bold">{look.theme || "穿搭结果"}</h1>
                   <p className="mt-3 text-sm text-indigo-100">
                     {request.weather?.city || "未知城市"} / {request.occasion || "未知场合"} / {request.mood || "未知心情"}
                   </p>
                 </header>
+
+                {lookCount > 1 && (
+                  <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <h2 className="text-sm font-bold text-slate-700">
+                      共 {lookCount} 套方案，当前第 {safeLookIndex + 1} 套
+                    </h2>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {result.looks.map((option, index) => (
+                        <button
+                          key={index}
+                          type="button"
+                          onClick={() => setActiveLook(index)}
+                          aria-pressed={index === safeLookIndex}
+                          className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${
+                            index === safeLookIndex
+                              ? "border-indigo-600 bg-indigo-600 text-white shadow"
+                              : "border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700"
+                          }`}
+                        >
+                          方案 {index + 1}
+                          {option.theme ? ` · ${option.theme}` : ""}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
 
                 <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h2 className="inline-flex items-center gap-2 text-lg font-bold text-slate-950">
@@ -434,8 +442,8 @@ function OutfitResultContent() {
                     推荐色彩
                   </h2>
                   <div className="mt-4 flex flex-wrap gap-3">
-                    {result.color_palette.length > 0 ? (
-                      result.color_palette.map((color) => (
+                    {look.color_palette.length > 0 ? (
+                      look.color_palette.map((color) => (
                         <div key={color} className="flex items-center gap-2 rounded-2xl border border-slate-200 px-3 py-2">
                           <span className="h-8 w-8 rounded-full border border-slate-200" style={{ backgroundColor: color }} />
                           <span className="text-sm text-slate-700">{color}</span>
@@ -452,24 +460,37 @@ function OutfitResultContent() {
                     <Shirt className="h-5 w-5 text-indigo-600" aria-hidden="true" />
                     搭配卡片
                   </h2>
-                  <div className="mt-4 grid gap-3 md:grid-cols-2">
-                    <Item label="上装" value={result.item_recommendations.top} />
-                    <Item label="下装" value={result.item_recommendations.bottom} />
-                    <Item label="外套" value={result.item_recommendations.outerwear} />
-                    <Item label="鞋子" value={result.item_recommendations.shoes} />
-                    <Item label="包袋" value={result.item_recommendations.bag} />
-                    <Item label="配饰" value={result.item_recommendations.accessories} />
+                  <p className="mt-1 text-xs text-slate-500">平铺视角：按穿搭位置摆放，编号为穿衣顺序，悬停可前置查看</p>
+                  <OutfitMontage look={look} />
+                  <h3 className="mt-6 text-sm font-bold text-slate-700">单品明细</h3>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    <Item label="上装" value={look.item_recommendations.top} />
+                    <Item label="下装" value={look.item_recommendations.bottom} />
+                    <Item label="外套" value={look.item_recommendations.outerwear} />
+                    <Item label="鞋子" value={look.item_recommendations.shoes} />
+                    <Item label="包袋" value={look.item_recommendations.bag} />
+                    {look.item_recommendations.accessories.length > 0 ? (
+                      look.item_recommendations.accessories.map((slot, index) => (
+                        <Item
+                          key={index}
+                          label={look.item_recommendations.accessories.length > 1 ? `配饰 ${index + 1}` : "配饰"}
+                          value={slot}
+                        />
+                      ))
+                    ) : (
+                      <Item label="配饰" value="" />
+                    )}
                   </div>
                 </section>
 
                 <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h2 className="text-lg font-bold text-slate-950">妆容建议</h2>
-                  <p className="mt-3 leading-7 text-slate-600">{result.makeup_advice || "暂无妆容建议。"}</p>
+                  <p className="mt-3 leading-7 text-slate-600">{look.makeup_advice || "暂无妆容建议。"}</p>
                 </section>
 
                 <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h2 className="text-lg font-bold text-slate-950">推荐原因</h2>
-                  <p className="mt-3 leading-7 text-slate-600">{result.reason || "暂无推荐说明。"}</p>
+                  <p className="mt-3 leading-7 text-slate-600">{look.reason || "暂无推荐说明。"}</p>
                 </section>
               </div>
 
@@ -533,11 +554,171 @@ function Meta({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Item({ label, value }: { label: string; value: string }) {
+/**
+ * 单块拼图：有衣橱抠图就显示实物，AI 建议的新增品没有图就显示文字标签；
+ * 轻微旋转 + 投影营造平铺桌面的随性感。高度用固定像素（html2canvas 不支持 aspect-ratio，
+ * 而「保存结果」要截图，所以不能用百分比比例盒子）。
+ */
+function MontageTile({
+  slot,
+  label,
+  step,
+  rotate,
+  flex,
+}: {
+  slot: OutfitItemSlot;
+  label: string;
+  step: number;
+  rotate: string;
+  flex: string;
+}) {
+  const item = typeof slot === "object" && slot !== null ? slot : null;
+  const text = itemRecommendationToText(slot);
+  const hasImage = Boolean(item?.image_url);
+  const origin = item ? (item.from_wardrobe ? "我的衣物" : "建议新增") : "无建议";
+  const originTone = item
+    ? item.from_wardrobe
+      ? "bg-emerald-100 text-emerald-700"
+      : "bg-amber-100 text-amber-700"
+    : "bg-slate-100 text-slate-400";
+
+  return (
+    <div
+      className={`group relative z-0 min-w-0 transition-shadow hover:z-20 ${flex}`}
+      style={{ transform: `rotate(${rotate})` }}
+    >
+      <div className="relative overflow-hidden rounded-2xl bg-white shadow-lg ring-1 ring-slate-100 group-hover:shadow-xl">
+        <span
+          className="absolute left-2 top-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-[11px] font-bold text-white shadow"
+          aria-hidden="true"
+        >
+          {step}
+        </span>
+        {hasImage ? (
+          <div className="h-24 w-full bg-white sm:h-40">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={item?.image_url} alt={text || label} className="h-full w-full object-contain" />
+          </div>
+        ) : text ? (
+          <div className="flex h-24 w-full items-center border-2 border-dashed border-amber-200 bg-amber-50/60 p-3 text-center text-xs font-medium leading-5 text-amber-900 sm:h-40">
+            {text}
+          </div>
+        ) : (
+          <div className="flex h-24 w-full items-center justify-center border-2 border-dashed border-slate-200 text-xs text-slate-300 sm:h-40">
+            无
+          </div>
+        )}
+        <div className="flex items-center gap-1.5 border-t border-slate-100 bg-white/95 px-2 py-1">
+          <span className="text-[10px] font-bold text-slate-500">{label}</span>
+          {item?.hex && (
+            <span
+              className="inline-block h-2.5 w-2.5 rounded-full border border-slate-200"
+              style={{ backgroundColor: item.hex }}
+              aria-hidden="true"
+            />
+          )}
+          <span className={`ml-auto rounded-full px-1.5 py-0.5 text-[9px] font-bold ${originTone}`}>{origin}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Lookbook 拼贴板：按身体结构摆放单品——从上到下三行依次是
+ * （外套｜上装｜包袋）→（配饰（可多件）｜下装）→（鞋子居中），对应头肩→腰腿→脚的位置；
+ * 用 flexbox 布局保证「保存结果」截图时排版不塌陷。
+ */
+function OutfitMontage({ look }: { look: OutfitLookResult }) {
+  const palette = look.color_palette;
+  const background =
+    palette.length >= 2
+      ? `linear-gradient(135deg, ${washHex(palette[0])}, ${washHex(palette[2] ?? palette[1])}, ${washHex(palette[palette.length - 1])})`
+      : "linear-gradient(135deg,#eef2ff,#fdf2f8)";
+
+  const slots = look.item_recommendations;
+  const accessories = slots.accessories;
+  const multiAccessory = accessories.length > 1;
+
+  return (
+    <div
+      className="mt-4 flex flex-col gap-2 rounded-3xl p-3 ring-1 ring-slate-100 sm:gap-3 sm:p-5"
+      style={{ background }}
+      aria-label="穿搭平铺预览"
+    >
+      <div className="flex items-stretch gap-2 sm:gap-3">
+        <MontageTile slot={slots.outerwear} label="外套" step={3} rotate="-2deg" flex="flex-1" />
+        <MontageTile slot={slots.top} label="上装" step={1} rotate="-1deg" flex="flex-[1.35]" />
+        <MontageTile slot={slots.bag} label="包袋" step={5} rotate="1.5deg" flex="flex-1" />
+      </div>
+      <div className="-mt-1 flex items-stretch gap-2 sm:-mt-2 sm:gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-stretch gap-2 sm:gap-3">
+          {accessories.length > 0 ? (
+            accessories.map((slot, index) => (
+              <MontageTile
+                key={index}
+                slot={slot}
+                label={multiAccessory ? `配饰${index + 1}` : "配饰"}
+                step={6 + index}
+                rotate={index % 2 === 0 ? "2deg" : "-1deg"}
+                flex="min-w-[28%] flex-1"
+              />
+            ))
+          ) : (
+            <MontageTile slot="" label="配饰" step={6} rotate="2deg" flex="flex-1" />
+          )}
+        </div>
+        <MontageTile slot={slots.bottom} label="下装" step={2} rotate="1deg" flex="flex-[1.35]" />
+        <div className="flex-1" aria-hidden="true" />
+      </div>
+      <div className="-mt-1 flex items-stretch gap-2 sm:-mt-2 sm:gap-3">
+        <div className="flex-1" aria-hidden="true" />
+        <MontageTile slot={slots.shoes} label="鞋子" step={4} rotate="-1deg" flex="flex-[1.1]" />
+        <div className="flex-1" aria-hidden="true" />
+      </div>
+    </div>
+  );
+}
+
+function Item({ label, value }: { label: string; value: OutfitItemSlot }) {
+  const item = typeof value === "object" && value !== null ? value : null;
+  const text = itemRecommendationToText(value);
+
   return (
     <div className="rounded-2xl bg-slate-50 p-4">
-      <p className="text-xs font-semibold text-slate-500">{label}</p>
-      <p className="mt-2 leading-7 text-slate-800">{value || "暂无建议"}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-slate-500">{label}</p>
+        {item && (
+          <span
+            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+              item.from_wardrobe ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"
+            }`}
+          >
+            {item.from_wardrobe ? "我的衣物" : "建议新增"}
+          </span>
+        )}
+      </div>
+      <div className="mt-2 flex items-start gap-3">
+        {item?.image_url && (
+          <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={item.image_url} alt={text} className="h-full w-full object-contain" />
+          </div>
+        )}
+        <div className="min-w-0">
+          <p className="leading-7 text-slate-800">{text || "暂无建议"}</p>
+          {item?.hex && (
+            <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
+              <span
+                className="inline-block h-3 w-3 rounded-full border border-slate-200"
+                style={{ backgroundColor: item.hex }}
+                aria-hidden="true"
+              />
+              <span className="font-mono uppercase">{item.hex}</span>
+            </p>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

@@ -14,6 +14,7 @@ import { getAuthToken } from "@/lib/client/api";
 import { SEASONS } from "@/lib/seasons";
 import type { Diagnosis } from "@/lib/types";
 import type { OutfitHistoryRecord, OutfitHistorySummary } from "@/lib/outfit-types";
+import { itemRecommendationToText } from "@/lib/outfit-ai-types";
 import { resolveDiagnosisStatusOf } from "@/lib/diagnosis-status";
 import { useAuth } from "@/lib/useAuth";
 
@@ -111,7 +112,7 @@ function diagnosisPngName(diagnosis: Diagnosis) {
 
 function outfitPngName(record: OutfitHistorySummary | OutfitHistoryRecord) {
   const created = safeFilePart(record.createdAt || record.id);
-  const theme = "theme" in record ? record.theme : record.result.theme;
+  const theme = "theme" in record ? record.theme : record.result.looks[0]?.theme ?? "";
   return `outfit-${safeFilePart(theme || record.id)}-${created || record.id}.png`;
 }
 
@@ -202,14 +203,15 @@ function ExportDiagnosisCard({ diagnosis }: { diagnosis: Diagnosis }) {
 function ExportOutfitCard({ record }: { record: OutfitHistoryRecord }) {
   const request = record.request;
   const result = record.result;
+  const firstLook = result.looks[0];
   const summary = {
-    theme: result.theme,
+    theme: firstLook?.theme ?? "",
     season: request.season,
     occasion: request.occasion,
     mood: request.mood,
     city: request.weather?.city ?? "",
     scene: request.scene,
-    colorPalette: result.color_palette,
+    colorPalette: firstLook?.color_palette ?? [],
   };
   return (
     <div id={`export-outfit-card-${record.id}`} className="w-[900px] space-y-5 bg-white p-8 text-slate-900" style={{ fontFamily: "Arial, sans-serif" }}>
@@ -218,6 +220,7 @@ function ExportOutfitCard({ record }: { record: OutfitHistoryRecord }) {
         <h2 className="mt-2 text-3xl font-bold">{summary.theme || "穿搭日记"}</h2>
         <p className="mt-2 text-indigo-100">
           {summary.season || "未知季型"} / {summary.occasion || "未知场合"} / {summary.mood || "未知心情"}
+          {result.looks.length > 1 ? ` / 共 ${result.looks.length} 套方案` : ""}
         </p>
       </header>
 
@@ -233,39 +236,44 @@ function ExportOutfitCard({ record }: { record: OutfitHistoryRecord }) {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200 p-5">
-        <h3 className="text-lg font-bold">推荐色彩</h3>
-        <div className="mt-3 flex flex-wrap gap-3">
-          {summary.colorPalette.map((color) => (
-            <div key={color} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2">
-              <span className="h-8 w-8 rounded-full border border-slate-200" style={{ backgroundColor: color }} />
-              <span className="text-sm">{color}</span>
+      {result.looks.map((look, lookIndex) => {
+        const accessoriesText = look.item_recommendations.accessories
+          .map((slot) => itemRecommendationToText(slot))
+          .filter(Boolean)
+          .join("；");
+        return (
+          <section key={lookIndex} className="rounded-2xl border border-slate-200 p-5">
+            <h3 className="text-lg font-bold">
+              方案 {lookIndex + 1}
+              {look.theme ? ` · ${look.theme}` : ""}
+            </h3>
+            <div className="mt-3 flex flex-wrap gap-3">
+              {look.color_palette.map((color) => (
+                <div key={color} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2">
+                  <span className="h-8 w-8 rounded-full border border-slate-200" style={{ backgroundColor: color }} />
+                  <span className="text-sm">{color}</span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-slate-200 p-5">
-        <h3 className="text-lg font-bold">搭配卡片</h3>
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <ExportItem label="上装" value={result.item_recommendations.top} />
-          <ExportItem label="下装" value={result.item_recommendations.bottom} />
-          <ExportItem label="外套" value={result.item_recommendations.outerwear} />
-          <ExportItem label="鞋子" value={result.item_recommendations.shoes} />
-          <ExportItem label="包袋" value={result.item_recommendations.bag} />
-          <ExportItem label="配饰" value={result.item_recommendations.accessories} />
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-slate-200 p-5">
-        <h3 className="text-lg font-bold">妆容建议</h3>
-        <p className="mt-3 leading-7 text-slate-700">{result.makeup_advice || "暂无妆容建议。"}</p>
-      </section>
-
-      <section className="rounded-2xl border border-slate-200 p-5">
-        <h3 className="text-lg font-bold">推荐原因</h3>
-        <p className="mt-3 leading-7 text-slate-700">{result.reason || "暂无推荐说明。"}</p>
-      </section>
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              <ExportItem label="上装" value={itemRecommendationToText(look.item_recommendations.top)} />
+              <ExportItem label="下装" value={itemRecommendationToText(look.item_recommendations.bottom)} />
+              <ExportItem label="外套" value={itemRecommendationToText(look.item_recommendations.outerwear)} />
+              <ExportItem label="鞋子" value={itemRecommendationToText(look.item_recommendations.shoes)} />
+              <ExportItem label="包袋" value={itemRecommendationToText(look.item_recommendations.bag)} />
+              <ExportItem label="配饰" value={accessoriesText} />
+            </div>
+            <p className="mt-4 leading-7 text-slate-700">
+              <span className="font-bold">妆容建议：</span>
+              {look.makeup_advice || "暂无妆容建议。"}
+            </p>
+            <p className="mt-2 leading-7 text-slate-700">
+              <span className="font-bold">推荐原因：</span>
+              {look.reason || "暂无推荐说明。"}
+            </p>
+          </section>
+        );
+      })}
 
       <footer className="text-sm text-slate-500">Record ID: {record.id} / Created at: {new Date(record.createdAt).toLocaleString("zh-CN")}</footer>
     </div>
@@ -1046,7 +1054,14 @@ export default function HistoryPage() {
                           )}
                           <div className="min-w-0">
                             <p className="text-sm text-slate-500">{new Date(record.createdAt).toLocaleString("zh-CN")}</p>
-                            <h2 className="mt-1 text-2xl font-bold text-slate-950">{record.theme || "穿搭日记"}</h2>
+                            <h2 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-bold text-slate-950">
+                              <span>{record.theme || "穿搭日记"}</span>
+                              {record.lookCount && record.lookCount > 1 ? (
+                                <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+                                  {record.lookCount} 套方案
+                                </span>
+                              ) : null}
+                            </h2>
                             <p className="mt-2 text-sm text-slate-600">
                               {record.scene === "travel" ? "旅行" : "日常"} / {record.occasion || "未知场合"} / {record.mood || "未知心情"}
                             </p>

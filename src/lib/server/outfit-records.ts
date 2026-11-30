@@ -4,6 +4,7 @@ import type {
   OutfitInspirationRequest,
   OutfitInspirationResult,
 } from "@/lib/outfit-types";
+import { normalizeOutfitResult } from "@/lib/outfit-types";
 import { byId, pgDelete, pgInsert, pgSelect, pgSelectOne, pgUpdate, type Filter } from "./pg";
 
 const TABLE = "cs_outfit_records";
@@ -19,21 +20,6 @@ const EMPTY_REQUEST: OutfitInspirationRequest = {
   occasion: "",
   mood: "",
   weather: null,
-};
-
-const EMPTY_RESULT: OutfitInspirationResult = {
-  theme: "",
-  color_palette: [],
-  item_recommendations: {
-    top: "",
-    bottom: "",
-    outerwear: "",
-    shoes: "",
-    bag: "",
-    accessories: "",
-  },
-  makeup_advice: "",
-  reason: "",
 };
 
 interface OutfitRow {
@@ -79,21 +65,13 @@ function toFullRecord(row: OutfitRow): OutfitHistoryRecord {
             }
           : null,
     },
-    result: {
-      ...EMPTY_RESULT,
-      ...result,
-      item_recommendations: {
-        ...EMPTY_RESULT.item_recommendations,
-        ...(result.item_recommendations ?? {}),
-      },
-      color_palette: Array.isArray(result.color_palette)
-        ? result.color_palette.filter((item): item is string => typeof item === "string")
-        : [],
-    },
+    // 库里可能是旧的单套结构，统一归一化成 looks 数组（旧数据自动包成 1 套）
+    result: normalizeOutfitResult(row.result),
   };
 }
 
 function toSummary(record: OutfitHistoryRecord): OutfitHistorySummary {
+  const firstLook = record.result.looks[0];
   return {
     id: record.id,
     createdAt: record.createdAt,
@@ -106,8 +84,9 @@ function toSummary(record: OutfitHistoryRecord): OutfitHistorySummary {
     occasion: record.request.occasion,
     mood: record.request.mood,
     city: record.request.weather?.city ?? "",
-    theme: record.result.theme,
-    colorPalette: record.result.color_palette,
+    theme: firstLook?.theme ?? "",
+    colorPalette: firstLook?.color_palette ?? [],
+    lookCount: record.result.looks.length,
   };
 }
 
