@@ -90,6 +90,9 @@ inference_service/models/version2/*
 # IDE / local tooling
 .trae/
 
+# 推理服务运行时缓存（numba JIT 编译产物，沙箱下需指向工作区可写目录）
+.numba_cache/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
