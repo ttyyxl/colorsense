@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/auth-server";
 import { createUserOutfitRecord, listUserOutfitRecords } from "@/lib/server/outfit-records";
 import type { OutfitInspirationRequest, OutfitInspirationResult } from "@/lib/outfit-types";
+import { normalizeOutfitResult } from "@/lib/outfit-types";
 
 export const runtime = "nodejs";
 
@@ -43,29 +44,14 @@ function normalizeRequest(payload: unknown): OutfitInspirationRequest {
             condition: asString(weather.condition),
           }
         : null,
+    useWardrobe: request.useWardrobe !== false,
   };
 }
 
 function normalizeResult(payload: unknown): OutfitInspirationResult {
   const root = asRecord(payload);
-  const result = asRecord(root.result);
-  const palette = asStringList(result.color_palette);
-  const items = asRecord(result.item_recommendations);
-
-  return {
-    theme: asString(result.theme),
-    color_palette: palette,
-    item_recommendations: {
-      top: asString(items.top),
-      bottom: asString(items.bottom),
-      outerwear: asString(items.outerwear),
-      shoes: asString(items.shoes),
-      bag: asString(items.bag),
-      accessories: asString(items.accessories),
-    },
-    makeup_advice: asString(result.makeup_advice),
-    reason: asString(result.reason),
-  };
+  // 新格式 { looks: [...] } 与旧的单套对象都由统一归一化处理
+  return normalizeOutfitResult(root.result);
 }
 
 function asImageUrl(value: unknown) {
@@ -100,7 +86,7 @@ export async function POST(request: Request) {
   const source = asRecord(payload).source === "mock" ? "mock" : "ai";
   const imageUrl = asImageUrl(asRecord(payload).imageUrl);
 
-  if (!recordRequest.season || !recordRequest.occasion || !recordRequest.mood || !recordResult.theme) {
+  if (!recordRequest.season || !recordRequest.occasion || !recordRequest.mood || recordResult.looks.length === 0 || !recordResult.looks[0]?.theme) {
     return NextResponse.json({ success: false, error: "INVALID_PAYLOAD" }, { status: 400 });
   }
 

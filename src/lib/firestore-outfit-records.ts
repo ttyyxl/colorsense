@@ -1,5 +1,6 @@
 import { getAdminDb } from "./firebase-admin";
 import type { OutfitHistoryRecord, OutfitHistorySummary, OutfitInspirationRequest, OutfitInspirationResult } from "./outfit-types";
+import { normalizeOutfitResult } from "./outfit-types";
 
 const COLLECTION_NAME = "outfitRecords";
 
@@ -14,21 +15,6 @@ const EMPTY_REQUEST: OutfitInspirationRequest = {
   occasion: "",
   mood: "",
   weather: null,
-};
-
-const EMPTY_RESULT: OutfitInspirationResult = {
-  theme: "",
-  color_palette: [],
-  item_recommendations: {
-    top: "",
-    bottom: "",
-    outerwear: "",
-    shoes: "",
-    bag: "",
-    accessories: "",
-  },
-  makeup_advice: "",
-  reason: "",
 };
 
 type FirestoreTimestampLike = {
@@ -52,7 +38,6 @@ function asTimestampIso(value: unknown) {
 
 function toFullRecord(id: string, data: Record<string, unknown>): OutfitHistoryRecord {
   const request = data.request && typeof data.request === "object" ? (data.request as Partial<OutfitInspirationRequest>) : {};
-  const result = data.result && typeof data.result === "object" ? (data.result as Partial<OutfitInspirationResult>) : {};
   return {
     id,
     userId: typeof data.userId === "string" ? data.userId : "",
@@ -77,19 +62,13 @@ function toFullRecord(id: string, data: Record<string, unknown>): OutfitHistoryR
             }
           : null,
     },
-    result: {
-      ...EMPTY_RESULT,
-      ...result,
-      item_recommendations: {
-        ...EMPTY_RESULT.item_recommendations,
-        ...(result.item_recommendations ?? {}),
-      },
-      color_palette: Array.isArray(result.color_palette) ? result.color_palette.filter((item): item is string => typeof item === "string") : [],
-    },
+    // 旧 Firestore 数据可能是单套结构，统一归一化成 looks 数组
+    result: normalizeOutfitResult(data.result),
   };
 }
 
 function toSummary(record: OutfitHistoryRecord): OutfitHistorySummary {
+  const firstLook = record.result.looks[0];
   return {
     id: record.id,
     createdAt: record.createdAt,
@@ -102,8 +81,9 @@ function toSummary(record: OutfitHistoryRecord): OutfitHistorySummary {
     occasion: record.request.occasion,
     mood: record.request.mood,
     city: record.request.weather?.city ?? "",
-    theme: record.result.theme,
-    colorPalette: record.result.color_palette,
+    theme: firstLook?.theme ?? "",
+    colorPalette: firstLook?.color_palette ?? [],
+    lookCount: record.result.looks.length,
   };
 }
 

@@ -37,6 +37,18 @@
     "**/*.mts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    // CloudBase 迁移后遗留的 Firestore 实现文件：全项目零引用，
+    // 移出编译避免旧结构干扰类型检查与打包（文件保留，不删队友代码）
+    "src/lib/firestore-outfit-records.ts",
+    "src/lib/firestore-user-profiles.ts",
+    "src/lib/firestore-diagnoses.ts",
+    "src/lib/firestore-community-posts.ts",
+    "src/lib/firestore-account-profile.ts",
+    // Firebase SDK 残留：认证与数据均已迁移到 CloudBase（src/lib/cloudbase），
+    // 这些文件零业务引用且依赖未在 package.json 中声明，移出编译
+    "src/lib/firebase.ts",
+    "src/lib/firebase-admin.ts",
+    "src/components/GoogleAuthSection.tsx"
   ]
 }
