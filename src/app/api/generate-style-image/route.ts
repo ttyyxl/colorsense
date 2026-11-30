@@ -3,6 +3,7 @@ import { verifyAuth } from "@/lib/auth-server";
 import { getUserDiagnosis } from "@/lib/server/diagnoses";
 import { isBlockingDiagnosisStatus, resolveDiagnosisStatusOf } from "@/lib/diagnosis-status";
 import type { SeasonType } from "@/lib/seasons";
+import { hexToChineseName } from "@/lib/color-name";
 import type { LabFeatures } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -102,55 +103,11 @@ function consumeQuota(uid: string, now: number): boolean {
 /* ------------------------------------------------------------------ */
 
 /**
- * 把 hex 色值转换成简短的中文颜色名称，用于图卡下方标签。
- * 例如 #6FA8C9 → “中青色系”，#B9B9B9 → “中灰色调”。
- */
-function colorLabel(hex: string): string {
-  const h = hex.replace("#", "").trim();
-  if (h.length !== 6) return hex;
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2 / 255;
-  const s = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1)) / 255;
-
-  let hue = 0;
-  if (max !== min) {
-    if (max === r) hue = ((g - b) / (max - min)) % 6;
-    else if (max === g) hue = (b - r) / (max - min) + 2;
-    else hue = (r - g) / (max - min) + 4;
-    hue *= 60;
-    if (hue < 0) hue += 360;
-  }
-
-  const tone = l > 0.7 ? "浅" : l < 0.35 ? "深" : "中";
-  if (s < 0.12) {
-    if (l > 0.85) return "纯白色";
-    if (l < 0.15) return "纯黑色";
-    return `${tone}灰色调`;
-  }
-
-  let family = "中性色";
-  if (hue < 15 || hue >= 345) family = "红色系";
-  else if (hue < 45) family = "橙色系";
-  else if (hue < 70) family = "黄色系";
-  else if (hue < 160) family = "绿色系";
-  else if (hue < 200) family = "青色系";
-  else if (hue < 260) family = "蓝色系";
-  else if (hue < 300) family = "紫色系";
-  else family = "玫红色系";
-
-  return `${tone}${family}`;
-}
-
-/**
  * 把 hex 色值转换成更贴近自然语言的颜色描述，便于文生图模型理解。
  * 同时保留 hex 让模型尽量还原精确色值。
  */
 function describeHex(hex: string): string {
-  return `${colorLabel(hex)}（色值 ${hex}）`;
+  return `${hexToChineseName(hex)}（色值 ${hex}）`;
 }
 
 /**
@@ -193,7 +150,7 @@ function buildPrompt(
     palette.push(palette[palette.length - 1] || "#C0C0C0");
   }
 
-  const labels = palette.map((color) => colorLabel(color));
+  const labels = palette.map((color) => hexToChineseName(color));
   const colorList = palette
     .map((c, i) => `第${i + 1}张：${describeHex(c)}纯色上衣`)
     .join("；");

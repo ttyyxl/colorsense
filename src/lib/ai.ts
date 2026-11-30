@@ -1,12 +1,15 @@
 import OpenAI from "openai";
 import { z } from "zod";
 import { UserStyleProfilePromptContext } from "./user-profile-types";
+import { SEASONS, type SeasonType } from "./seasons";
+import { hexToChineseName, toUniquePalette } from "./color-name";
 
 // --- Doubao 配置（仅穿搭建议，与视觉诊断模块保持独立） ---
 // 密钥只能来自服务端环境变量；未配置时走既有 fallback，不记录密钥内容。
 const DOUBAO_API_KEY = process.env.DOUBAO_API_KEY ?? "";
-const DOUBAO_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3";
-const DOUBAO_MODEL = "deepseek-v4-1-flash-261017";
+const DOUBAO_BASE_URL =
+  process.env.DOUBAO_BASE_URL?.trim() || "https://ark.cn-beijing.volces.com/api/v3";
+const DOUBAO_MODEL = process.env.DOUBAO_MODEL?.trim() || "deepseek-v4-1-flash-261017";
 
 function getDoubaoClient(): OpenAI | null {
   if (!DOUBAO_API_KEY) {
@@ -140,7 +143,7 @@ export const AiOutputSchema = z.object({
   accessory_recommendations: z.array(z.string()),
   avoid_recommendations: z.array(z.string()),
   celebrity_recommendations: z.array(z.string()).optional(),
-  personalized_color_palette: z.array(z.string()).min(6).max(6),
+  personalized_color_palette: z.array(z.string()).min(1),
 });
 
 export const ProfileOutputSchema = z.object({
@@ -198,6 +201,52 @@ const FALLBACK_RESPONSE = {
 };
 export const FALLBACK_ADVICE = FALLBACK_RESPONSE;
 
+const SEASON_KEYS: SeasonType[] = ["spring", "summer", "autumn", "winter"];
+
+function toSeasonType(value: string): SeasonType {
+  return SEASON_KEYS.includes(value as SeasonType) ? (value as SeasonType) : "spring";
+}
+
+/**
+ * 组合最终穿搭色板：用户喜欢的颜色优先占位，其次采用模型结果，最后用季型基础色补齐。
+ * 这样即使模型输出不可用或缺少个人偏好，色板也会随季型和问卷喜好变化。
+ */
+export function composePersonalizedPalette(
+  season: SeasonType,
+  favoriteColors: string[] = [],
+  aiPalette: string[] = [],
+): string[] {
+  const palette: string[] = [];
+  const seen = new Set<string>();
+  const push = (values: string[]) => {
+    for (const hex of values) {
+      if (palette.length >= 6) return;
+      if (seen.has(hex)) continue;
+      seen.add(hex);
+      palette.push(hex);
+    }
+  };
+
+  push(toUniquePalette(favoriteColors, 2));
+  push(toUniquePalette(aiPalette, 6));
+  push(toUniquePalette(SEASONS[season].palette, 6));
+  return palette;
+}
+
+function buildFallbackAdvice(season: SeasonType, favoriteColors: string[]): AiOutput & { source: "fallback" } {
+  return {
+    ...FALLBACK_JSON_TEMPLATE,
+    personalized_color_palette: composePersonalizedPalette(season, favoriteColors),
+    source: "fallback",
+  };
+}
+
+/** 把颜色值格式化进提示词，附上中文色名便于模型理解。 */
+function formatColorList(values: string[]): string {
+  const hexes = toUniquePalette(values, 6);
+  return hexes.length ? hexes.map((hex) => `${hexToChineseName(hex)}（${hex}）`).join("、") : "未填写";
+}
+
 const PROFILE_FALLBACK_JSON_TEMPLATE = {
   title: "您的专属形象档案初探",
   summary: "根据您的初步信息，我们为您构建了基础形象档案。进一步的分析将帮助您更深入了解个人风格。",
@@ -237,9 +286,12 @@ export async function generateStyleAdvice(input: {
   keywords: string[];
   userProfile?: UserStyleProfilePromptContext;
 }): Promise<AiOutput & { source: "doubao" | "fallback" }> {
+  const seasonKey = toSeasonType(input.season);
+  const seasonProfile = SEASONS[seasonKey];
+  const favoriteColors = input.userProfile?.promptFields.favoriteColors ?? [];
   const openai = getDoubaoClient();
   if (!openai) {
-    return FALLBACK_RESPONSE as AiOutput & { source: "fallback" };
+    return buildFallbackAdvice(seasonKey, favoriteColors);
   }
 
   let userProfileText = "";
@@ -257,12 +309,26 @@ export async function generateStyleAdvice(input: {
       `- 风格倾向: ${input.userProfile.promptFields.styleTendency.join(", ")}\n` +
       `- 穿搭偏好: ${input.userProfile.promptFields.stylePreferences.join(", ")}\n` +
       `- 妆容偏好: ${input.userProfile.promptFields.makeupPreferences.join(", ")}\n` +
-      (input.userProfile.promptFields.favoriteColors && input.userProfile.promptFields.favoriteColors.length > 0 ?
-        `- 喜欢的颜色: ${input.userProfile.promptFields.favoriteColors.join(", ")}\n` : "");
+      `- 喜欢的颜色: ${formatColorList(favoriteColors)}\n`;
   }
 
-  const userPrompt = `用户季型分析结果如下：\n季型：${input.season}\n置信度：${input.confidence.toFixed(2)}\nLAB肤色特征：L=${input.lab_features.L.toFixed(2)}, a=${input.lab_features.a.toFixed(2)}, b=${input.lab_features.b.toFixed(2)}\n${userProfileText}
-\n请根据以上信息，为用户生成一份详细的色彩穿搭建议，并严格按照指定的 JSON 格式输出。`;
+  const baseColors = input.recommended_colors.length ? input.recommended_colors : seasonProfile.palette.slice(0, 3);
+  const paletteRule = favoriteColors.length
+    ? "其中至少 2 个颜色必须参考用户「喜欢的颜色」，并在明度、饱和度或冷暖上做适配，不能直接忽略；"
+    : "用户没有填写喜欢的颜色，请在本季型基础色范围内做出深浅与明暗变化；";
+
+  const userPrompt = `用户季型分析结果如下：\n季型：${seasonProfile.name}（${seasonKey}）\n置信度：${input.confidence.toFixed(2)}\nLAB肤色特征：L=${input.lab_features.L.toFixed(2)}, a=${input.lab_features.a.toFixed(2)}, b=${input.lab_features.b.toFixed(2)}\n${userProfileText}
+本季型基础推荐色：${formatColorList(baseColors)}
+建议避免的颜色：${input.avoid_colors.join("、")}
+风格关键词：${input.keywords.join("、")}
+
+请根据以上信息，为用户生成一份详细的色彩穿搭建议，并严格按照指定的 JSON 格式输出。
+其中 personalized_color_palette 必须满足：
+1. 输出 6 个 HEX 色值，覆盖主色、辅助色和点缀色；
+2. 至少 3 个颜色以本季型基础推荐色为基准，保证整体协调；
+3. ${paletteRule}
+4. 6 个颜色中至少包含 2 个明显不同的色相，不要清一色同色系；
+5. 不同用户、不同喜好必须给出不同组合，不要每次固定输出同一套颜色。`;
 
   // userPrompt 含用户画像信息，禁止写入日志。
   try {
@@ -272,7 +338,7 @@ export async function generateStyleAdvice(input: {
         { role: "system", content: DOUBAO_SYSTEM_PROMPT },
         { role: "user", content: userPrompt },
       ],
-      temperature: 0.6,
+      temperature: 0.75,
       response_format: { type: "json_object" },
     });
 
@@ -280,7 +346,7 @@ export async function generateStyleAdvice(input: {
 
     if (!content) {
       console.error("[doubao-service] Doubao API returned empty content; using fallback.");
-      return FALLBACK_RESPONSE as AiOutput & { source: "fallback" };
+      return buildFallbackAdvice(seasonKey, favoriteColors);
     }
 
     try {
@@ -289,14 +355,23 @@ export async function generateStyleAdvice(input: {
       const parsed = JSON.parse(cleanJson);
       const validatedOutput = AiOutputSchema.parse(parsed);
       console.log("[ai-source]", "doubao");
-      return { ...validatedOutput, source: "doubao" };
+      return {
+        ...validatedOutput,
+        // 统一校验为合法 HEX，并保证个人喜好色真正进入最终色板。
+        personalized_color_palette: composePersonalizedPalette(
+          seasonKey,
+          favoriteColors,
+          validatedOutput.personalized_color_palette,
+        ),
+        source: "doubao",
+      };
     } catch (parseError) {
       logDoubaoFailure("doubao-service parse", parseError);
-      return FALLBACK_RESPONSE as AiOutput & { source: "fallback" };
+      return buildFallbackAdvice(seasonKey, favoriteColors);
     }
   } catch (error) {
     logDoubaoFailure("doubao-service", error);
-    return FALLBACK_RESPONSE as AiOutput & { source: "fallback" };
+    return buildFallbackAdvice(seasonKey, favoriteColors);
   }
 }
 export const generateDoubaoStyleAdvice = generateStyleAdvice;
