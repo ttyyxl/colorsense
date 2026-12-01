@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ColorPalette } from "@/components/ColorPalette";
+import { FaceColorRing } from "@/components/FaceColorRing";
 import { Navbar } from "@/components/Navbar";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { SeasonCard } from "@/components/SeasonCard";
@@ -20,6 +21,7 @@ import { DiagnosisStatusNotice } from "@/components/DiagnosisStatusNotice";
 import { presentationForStatus, resolveSeasonScoreView, splitReasons } from "@/lib/diagnosis-status-ui";
 import { isAdvancedFusionDiagnosis } from "@/lib/diagnosis-types";
 import { resolveDiagnosisStatusOf } from "@/lib/diagnosis-status";
+import { readUploadedImage } from "@/lib/client/uploaded-image";
 
 const springTransition = { type: "spring", stiffness: 140, damping: 20 } as const; // Define springTransition
 const resultActionCardClassName =
@@ -41,6 +43,7 @@ export default function ResultPage({ params }: ResultPageProps) {
   const { currentUser } = useAuth();
   const cardRef = useRef<HTMLDivElement>(null);
   const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
+  const [uploadedImage, setUploadedImage] = useState<string | null>(null);
   const [error, setError] = useState("");
   const fusion = diagnosis?.fusionDiagnosis;
   const advancedFusion = fusion && isAdvancedFusionDiagnosis(fusion) ? fusion : null;
@@ -60,6 +63,10 @@ export default function ResultPage({ params }: ResultPageProps) {
   const seasonScoreView = diagnosis ? resolveSeasonScoreView(diagnosis) : null;
   // 历史记录（无 v2 状态字段）保持可展示，但明确标注其未经新版可靠性判断。
   const isLegacyRecord = Boolean(diagnosis) && !hasV2Diagnosis;
+
+  useEffect(() => {
+    setUploadedImage(readUploadedImage(id));
+  }, [id]);
 
   useEffect(() => {
     let ignore = false;
@@ -162,11 +169,53 @@ export default function ResultPage({ params }: ResultPageProps) {
                     </section>
                   )}
                   <SeasonCard season={season} confidence={diagnosis.confidence} />
+                  <section className="glass-card rounded-[20px] p-4 sm:p-5">
+                    <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                      <div className="min-w-0 md:flex-1">
+                        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#578af4]">ColorSense 解析</p>
+                        <h2 className="mt-1 text-xl font-bold text-[#181698]">色彩全景解析</h2>
+                        <p className="mt-2 max-w-2xl text-sm leading-6 text-[#667694]">
+                          从季型、色彩和风格三个维度整理本次诊断结果，帮助你快速找到适合自己的穿搭方向。
+                        </p>
+                      </div>
+                      {uploadedImage && (
+                        <div className="flex w-full shrink-0 justify-center md:w-44 md:justify-end">
+                          <div className="w-full max-w-[11rem] sm:max-w-[13rem]">
+                            <FaceColorRing imageSrc={uploadedImage} colors={diagnosis.colorPalette} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <section className="rounded-2xl border border-slate-200/70 bg-white/45 p-4">
+                        <h3 className="text-lg font-bold text-[#181698]">风格建议</h3>
+                        <p className="mt-3 leading-7 text-[#667694]">{diagnosis.aiDescription}</p>
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          {diagnosis.styleKeywords.map((keyword) => (
+                            <span key={keyword} className="glass-card rounded-full px-3 py-1 text-sm font-semibold text-[#578af4]">
+                              {keyword}
+                            </span>
+                          ))}
+                        </div>
+                        <p className="mt-4 text-sm text-[#667694]">谨慎使用：{diagnosis.avoidColors.join(" / ")}</p>
+                        <p className="mt-2 text-sm text-[#667694]">生成时间：{new Date(diagnosis.createdAt).toLocaleString("zh-CN")}</p>
+                      </section>
+                      <section className="rounded-2xl border border-slate-200/70 bg-white/45 p-4">
+                        <h3 className="text-lg font-bold text-[#181698]">推荐穿搭色系</h3>
+                        <div className="mt-3">
+                          <ColorPalette colors={diagnosis.colorPalette} />
+                        </div>
+                      </section>
+                    </div>
+                    {diagnosis.doubaoAdvice && (
+                      <div className="mt-4 border-t border-slate-200/70 pt-4">
+                        <DoubaoAdviceSection advice={diagnosis.doubaoAdvice} />
+                      </div>
+                    )}
+                  </section>
                   {diagnosis.aiAdvice && (
                     <AiAdviceSection advice={diagnosis.aiAdvice} />
                   )}
-
-
                   {seasonScoreView && (
                     <section className="glass-card rounded-[20px] p-6">
                       <h2 className="text-xl font-bold text-[#181698]">四季综合匹配度</h2>
@@ -209,29 +258,7 @@ export default function ResultPage({ params }: ResultPageProps) {
                       )}
                     </section>
                   )}
-                  <section className="glass-card rounded-[20px] p-6">
-                    <h2 className="text-xl font-bold text-[#181698]">推荐穿搭色系</h2>
-                    <div className="mt-5">
-                      <ColorPalette colors={diagnosis.colorPalette} />
-                    </div>
-                  </section>
                   <StyleImageCard diagnosis={diagnosis} />
-                  <section className="glass-card rounded-[20px] p-6">
-                    <h2 className="text-xl font-bold text-[#181698]">风格建议</h2>
-                    <p className="mt-4 leading-8 text-[#667694]">{diagnosis.aiDescription}</p>
-                    <div className="mt-5 flex flex-wrap gap-2">
-                      {diagnosis.styleKeywords.map((keyword) => (
-                        <span key={keyword} className="glass-card rounded-full px-3 py-1 text-sm font-semibold text-[#578af4]">
-                          {keyword}
-                        </span>
-                      ))}
-                    </div>
-                    <p className="mt-5 text-sm text-[#667694]">谨慎使用：{diagnosis.avoidColors.join(" / ")}</p>
-                    <p className="mt-3 text-sm text-[#667694]">生成时间：{new Date(diagnosis.createdAt).toLocaleString("zh-CN")}</p>
-                  </section>
-                  {diagnosis.doubaoAdvice && (
-                    <DoubaoAdviceSection advice={diagnosis.doubaoAdvice} />
-                  )}
                 </div>
                 <div className="mt-6 grid justify-center gap-3 sm:grid-cols-2 lg:grid-cols-4"> {/* Adjusted grid for better responsiveness */}
                   {presentation.showDownstreamActions && (
