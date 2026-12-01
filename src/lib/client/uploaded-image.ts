@@ -70,3 +70,113 @@ export async function fileToCompressedDataUrl(file: File): Promise<string | null
     return null;
   }
 }
+
+
+export interface ImageCropSelection {
+  x: number;
+  y: number;
+  size: number;
+}
+
+/**
+ * `size` is expressed as a percentage of the image width. The crop itself is
+ * square, so its vertical percentage depends on the source image aspect ratio.
+ */
+export function clampCropSelection(
+  selection: ImageCropSelection,
+  imageWidth = 1,
+  imageHeight = 1,
+): ImageCropSelection {
+  const width = Math.max(1, imageWidth);
+  const height = Math.max(1, imageHeight);
+  const maxSize = Math.min(90, (height / width) * 100);
+  const size = Math.min(maxSize, Math.max(18, selection.size));
+  const verticalSize = (size * width) / height;
+
+  return {
+    size,
+    x: Math.min(100 - size, Math.max(0, selection.x)),
+    y: Math.min(100 - verticalSize, Math.max(0, selection.y)),
+  };
+}
+
+export function getCropRect(
+  selection: ImageCropSelection,
+  imageWidth: number,
+  imageHeight: number,
+): { x: number; y: number; side: number } {
+  const width = Math.max(1, imageWidth);
+  const height = Math.max(1, imageHeight);
+  const clamped = clampCropSelection(selection, width, height);
+  const side = Math.max(1, Math.min(width, height, Math.round((clamped.size / 100) * width)));
+
+  return {
+    side,
+    x: Math.min(width - side, Math.max(0, Math.round((clamped.x / 100) * width))),
+    y: Math.min(height - side, Math.max(0, Math.round((clamped.y / 100) * height))),
+  };
+}
+
+export async function cropImageToSelection(file: File, selection: ImageCropSelection): Promise<File> {
+  try {
+    const sourceUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+    });
+
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const element = new Image();
+    element.onload = () => resolve(element);
+    element.onerror = () => reject(new Error("image decode failed"));
+    element.src = sourceUrl;
+    });
+
+    const { x, y, side } = getCropRect(selection, image.width, image.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = side;
+    canvas.height = side;
+    const context = canvas.getContext("2d");
+    if (!context) return file;
+
+    context.drawImage(image, x, y, side, side, 0, 0, side, side);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+    return blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }) : file;
+  } catch {
+    return file;
+  }
+}
+
+export async function fileToCircularDataUrl(file: File): Promise<string | null> {
+  try {
+    const sourceUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("image decode failed"));
+      element.src = sourceUrl;
+    });
+
+    const side = Math.min(image.width, image.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = side;
+    canvas.height = side;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+
+    context.beginPath();
+    context.arc(side / 2, side / 2, side / 2, 0, Math.PI * 2);
+    context.clip();
+    context.drawImage(image, (side - image.width) / 2, (side - image.height) / 2);
+    return canvas.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}

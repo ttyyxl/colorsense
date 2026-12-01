@@ -1,7 +1,9 @@
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import {
+  clampCropSelection,
   clearUploadedImage,
+  getCropRect,
   readUploadedImage,
   saveUploadedImage,
 } from "../src/lib/client/uploaded-image.ts";
@@ -61,4 +63,24 @@ test("localStorage failures safely fall back to text-to-image", (t) => {
   assert.doesNotThrow(() => saveUploadedImage("diagnosis-a", "data:image/jpeg;base64,AAAA"));
   assert.equal(readUploadedImage("diagnosis-a"), null);
   assert.doesNotThrow(() => clearUploadedImage("diagnosis-a"));
+});
+
+test("crop selection uses the source aspect ratio for vertical bounds", () => {
+  const landscape = clampCropSelection({ x: 70, y: 70, size: 40 }, 1600, 900);
+  assert.equal(landscape.size, 40);
+  assert.equal(landscape.x, 60);
+  assert.equal(landscape.y, 28.888888888888886);
+
+  const portrait = clampCropSelection({ x: 70, y: 70, size: 60 }, 900, 1600);
+  assert.equal(portrait.size, 60);
+  assert.equal(portrait.x, 40);
+  assert.equal(portrait.y, 66.25);
+});
+
+test("crop rectangle matches the clamped UI selection", () => {
+  assert.deepEqual(getCropRect({ x: 70, y: 70, size: 40 }, 1600, 900), {
+    x: 960,
+    y: 260,
+    side: 640,
+  });
 });
