@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/useAuth";
 import { getAuthToken } from "@/lib/client/api";
-import { fileToCompressedDataUrl, saveUploadedImage } from "@/lib/client/uploaded-image";
+import { cropImageToSelection, fileToCircularDataUrl, fileToCompressedDataUrl, saveUploadedImage } from "@/lib/client/uploaded-image";
+import { FaceCropSelector, type CropSelection } from "@/components/FaceCropSelector";
 import type { ApiResponse, NewDiagnosis } from "@/lib/types";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -35,6 +36,7 @@ export function UploadZone() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isCameraStarting, setIsCameraStarting] = useState(false);
+  const [cropSelection, setCropSelection] = useState<CropSelection>({ x: 31, y: 22, size: 38 });
 
   useEffect(() => {
     return () => {
@@ -59,6 +61,7 @@ export function UploadZone() {
 
     setFile(null);
     setPreviewUrl("");
+    setCropSelection({ x: 31, y: 22, size: 38 });
 
     if (inputRef.current) {
       inputRef.current.value = "";
@@ -90,6 +93,7 @@ export function UploadZone() {
     }
 
     setFile(nextFile);
+    setCropSelection({ x: 31, y: 22, size: 38 });
 
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
@@ -192,7 +196,8 @@ export function UploadZone() {
 
     try {
       const formData = new FormData();
-      formData.append("image", file);
+      const analysisFile = await cropImageToSelection(file, cropSelection);
+      formData.append("image", analysisFile);
 
       if (!currentUser) {
         throw new Error("登录已过期，请重新登录。");
@@ -251,7 +256,7 @@ export function UploadZone() {
       }
 
       // 暂存（压缩后的）原图，供结果页图生图使用；失败时自动回退为纯文生图。
-      const referenceImage = await fileToCompressedDataUrl(file);
+      const referenceImage = await fileToCircularDataUrl(analysisFile) ?? await fileToCompressedDataUrl(analysisFile);
       if (referenceImage) {
         saveUploadedImage(payload.diagnosisId, referenceImage);
       }
@@ -351,7 +356,7 @@ export function UploadZone() {
             </div>
           ) : previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewUrl} alt="上传照片预览" className="h-full max-h-80 w-full object-contain" />
+            <FaceCropSelector src={previewUrl} value={cropSelection} onChange={setCropSelection} disabled={isSubmitting} />
           ) : (
             <div className="flex flex-col items-center px-6 text-center text-[#667694]"> {/* Change text color */}
               <Camera className="h-10 w-10" aria-hidden="true" />

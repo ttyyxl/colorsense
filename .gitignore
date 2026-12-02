@@ -203,3 +203,8 @@ venv/
 
 # Experiment outputs
 experiments/**/results/
+# Local cache
+.cache/
+
+# Local tool runtime
+.tools/
