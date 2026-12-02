@@ -237,4 +237,10 @@ def detect_face_and_extract_skin(image_bytes: bytes) -> dict[str, object]:
         "face_rgb": cv2.cvtColor(face, cv2.COLOR_BGR2RGB),
         "faceDetected": True,
         "usedOriginalImage": False,
+        "bounding_box": {
+            "x": round(relative_box[0], 6),
+            "y": round(relative_box[1], 6),
+            "width": round(relative_box[2], 6),
+            "height": round(relative_box[3], 6),
+        },
     }

@@ -3,27 +3,40 @@ import { Sparkles, Shirt, Palette, Scissors, Gem, Ban, Coffee } from "lucide-rea
 
 interface DoubaoAdviceSectionProps {
   advice: DoubaoStyleAdvice;
+  /** 标题已在结果页大卡顶部展示时，可隐藏组件内部标题栏。 */
+  showHeader?: boolean;
+  /** 在摘要区域显示结果页传入的动态标题。 */
+  summaryTitle?: string;
 }
 
-export function DoubaoAdviceSection({ advice }: DoubaoAdviceSectionProps) {
+export function DoubaoAdviceSection({
+  advice,
+  showHeader = true,
+  summaryTitle,
+}: DoubaoAdviceSectionProps) {
   return (
     <section className="space-y-8 rounded-3xl border border-indigo-100 bg-white p-8 shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-50 pb-6">
-        <div className="flex items-center gap-3 text-indigo-600">
-          <div className="rounded-full bg-indigo-50 p-2">
-            <Sparkles className="h-6 w-6" />
+      {showHeader && (
+        <div className="flex items-center justify-between border-b border-slate-50 pb-6">
+          <div className="flex items-center gap-3 text-indigo-600">
+            <div className="rounded-full bg-indigo-50 p-2">
+              <Sparkles className="h-6 w-6" />
+            </div>
+            <h2 className="text-xl font-bold tracking-tight">{advice.title}</h2>
           </div>
-          <h2 className="text-xl font-bold tracking-tight">{advice.title}</h2>
+          <div className="hidden sm:block">
+            <span className="rounded-full bg-slate-100 px-4 py-1 text-xs font-semibold text-slate-500 uppercase tracking-widest flex items-center gap-2">
+              <Coffee className="h-3 w-3" />
+              Doubao Personal Consultant
+            </span>
+          </div>
         </div>
-        <div className="hidden sm:block">
-          <span className="rounded-full bg-slate-100 px-4 py-1 text-xs font-semibold text-slate-500 uppercase tracking-widest flex items-center gap-2">
-            <Coffee className="h-3 w-3" />
-            Doubao Personal Consultant
-          </span>
-        </div>
-      </div>
+      )}
 
       <div className="relative">
+        {summaryTitle && (
+          <h2 className="mb-3 text-xl font-bold text-[#181698]">{summaryTitle}</h2>
+        )}
         <p className="relative text-lg text-slate-700 leading-relaxed font-medium pl-4 border-l-4 border-indigo-200">
           {advice.summary}
         </p>

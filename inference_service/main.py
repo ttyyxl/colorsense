@@ -125,6 +125,30 @@ def color_to_season(request: ColorHexRequest) -> dict[str, object]:
     }
 
 
+@app.post("/detect-face", response_model=None)
+async def detect_face(image: UploadFile = File(...)) -> dict[str, object]:
+    if image.content_type not in {"image/jpeg", "image/png", "image/webp", "image.heic", "image/heif"}:
+        raise HTTPException(status_code=400, detail="仅支持 JPG、PNG、HEIC 或 WebP 图片")
+
+    image_bytes = await image.read()
+    if len(image_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="图片不能超过 10MB")
+
+    try:
+        result = detect_face_and_extract_skin(image_bytes)
+    except Exception as exc:
+        _trace(f"Face detection preview failed: {type(exc).__name__}: {exc}")
+        raise HTTPException(status_code=503, detail="人脸检测服务暂时不可用") from exc
+
+    return {
+        "success": result.get("success") is True and result.get("faceDetected") is True,
+        "faceDetected": result.get("faceDetected") is True,
+        "faceConfidence": result.get("face_confidence", 0),
+        "boundingBox": result.get("bounding_box"),
+        "error": result.get("error"),
+    }
+
+
 def _read_model_metadata() -> dict[str, object]:
     if not METADATA_PATH.exists():
         return {}
