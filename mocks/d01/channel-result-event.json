@@ -1,0 +1,10 @@
+{
+  "mock": true,
+  "data": {
+    "publicationId": "mock-distribution-1",
+    "userId": "mock-user-1",
+    "platform": "xiaohongshu",
+    "status": "exported",
+    "updatedAt": "2026-12-05T00:00:00Z"
+  }
+}

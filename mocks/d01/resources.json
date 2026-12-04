@@ -1,0 +1,65 @@
+{
+  "mock": true,
+  "data": [
+    {
+      "resourceId": "mock-resource-original",
+      "ownerUserId": "mock-user-1",
+      "kind": "wardrobe_original",
+      "mediaType": "image/png",
+      "access": "private",
+      "version": 1,
+      "status": "active",
+      "createdAt": "2026-12-05T00:00:00Z"
+    },
+    {
+      "resourceId": "mock-resource-top",
+      "ownerUserId": "mock-user-1",
+      "kind": "garment_cutout",
+      "mediaType": "image/png",
+      "access": "authorized",
+      "version": 1,
+      "status": "active",
+      "createdAt": "2026-12-05T00:00:00Z"
+    },
+    {
+      "resourceId": "mock-resource-bottom",
+      "ownerUserId": "mock-user-1",
+      "kind": "garment_cutout",
+      "mediaType": "image/png",
+      "access": "private",
+      "version": 1,
+      "status": "active",
+      "createdAt": "2026-12-05T00:00:00Z"
+    },
+    {
+      "resourceId": "mock-resource-cover",
+      "ownerUserId": "mock-user-1",
+      "kind": "outfit_cover",
+      "mediaType": "image/png",
+      "access": "private",
+      "version": 1,
+      "status": "active",
+      "createdAt": "2026-12-05T00:00:00Z"
+    },
+    {
+      "resourceId": "mock-resource-preview",
+      "ownerUserId": "mock-user-1",
+      "kind": "outfit_canvas",
+      "mediaType": "image/png",
+      "access": "private",
+      "version": 1,
+      "status": "active",
+      "createdAt": "2026-12-05T00:00:00Z"
+    },
+    {
+      "resourceId": "mock-resource-community",
+      "ownerUserId": "mock-user-1",
+      "kind": "community_image",
+      "mediaType": "image/png",
+      "access": "public",
+      "version": 1,
+      "status": "active",
+      "createdAt": "2026-12-05T00:00:00Z"
+    }
+  ]
+}

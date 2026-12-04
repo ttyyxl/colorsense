@@ -1,0 +1,25 @@
+{
+  "mock": true,
+  "data": {
+    "compositionId": "mock-composition-1",
+    "ownerUserId": "mock-user-1",
+    "title": "测试蓝白搭配",
+    "coverResourceId": "mock-resource-cover",
+    "previewResourceId": "mock-resource-preview",
+    "itemsSummary": [
+      {
+        "itemId": "mock-item-top",
+        "category": "top",
+        "ownership": "owned"
+      },
+      {
+        "itemId": "mock-item-bottom",
+        "category": "bottom",
+        "ownership": "wishlist"
+      }
+    ],
+    "compositionVersion": 1,
+    "source": "D_COMPOSITION",
+    "createdAt": "2026-12-05T00:00:00Z"
+  }
+}
