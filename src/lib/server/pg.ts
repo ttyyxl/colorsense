@@ -5,8 +5,13 @@
  * （CLOUDBASE_APIKEY，role=service_role）访问，前端永远不直连数据库。
  */
 
-const ENV_ID = process.env.NEXT_PUBLIC_CLOUDBASE_ENV_ID;
-const API_KEY = process.env.CLOUDBASE_APIKEY;
+function getEnvId(): string | undefined {
+  return process.env.NEXT_PUBLIC_CLOUDBASE_ENV_ID?.trim() || undefined;
+}
+
+function getApiKey(): string | undefined {
+  return process.env.CLOUDBASE_APIKEY?.trim() || undefined;
+}
 
 export class PostgrestError extends Error {
   status: number;
@@ -25,14 +30,15 @@ export class PostgrestError extends Error {
 }
 
 export function isDatabaseConfigured() {
-  return Boolean(ENV_ID && API_KEY);
+  return Boolean(getEnvId() && getApiKey());
 }
 
 function restBase() {
-  if (!ENV_ID) {
+  const envId = getEnvId();
+  if (!envId) {
     throw new Error("尚未配置 NEXT_PUBLIC_CLOUDBASE_ENV_ID，无法访问数据库。");
   }
-  return `https://${ENV_ID}.api.tcloudbasegateway.com/v1/rdb/rest`;
+  return `https://${envId}.api.tcloudbasegateway.com/v1/rdb/rest`;
 }
 
 type FilterValue = string | number | boolean | null;
@@ -73,12 +79,13 @@ interface RequestOptions {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  if (!API_KEY) {
+  const apiKey = getApiKey();
+  if (!apiKey) {
     throw new Error("尚未配置 CLOUDBASE_APIKEY，无法访问数据库。");
   }
 
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${API_KEY}`,
+    Authorization: `Bearer ${apiKey}`,
     "Content-Type": "application/json",
     Accept: "application/json",
   };

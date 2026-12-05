@@ -31,11 +31,19 @@ export async function apiJson<T>(input: string, init: RequestInit = {}): Promise
   const response = await apiFetch(input, init);
   const payload = (await response.json().catch(() => null)) as T;
   if (!response.ok) {
-    const message =
-      payload && typeof payload === "object" && "error" in payload
-        ? String((payload as { error?: unknown }).error)
-        : `请求失败（${response.status}）`;
-    throw new Error(message);
+    const record = payload && typeof payload === "object" ? (payload as { error?: unknown; message?: unknown }) : null;
+    const messageText =
+      typeof record?.message === "string" && record.message.trim()
+        ? record.message.trim()
+        : typeof record?.error === "string" && record.error.trim()
+          ? record.error.trim()
+          : `请求失败（${response.status}）`;
+    const err = new Error(messageText) as Error & { status?: number; code?: string };
+    err.status = response.status;
+    if (typeof record?.error === "string" && record.error.trim()) {
+      err.code = record.error.trim();
+    }
+    throw err;
   }
   return payload;
 }
@@ -53,5 +61,19 @@ export async function putJson<T>(input: string, body: unknown): Promise<T> {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+export async function patchJson<T>(input: string, body: unknown): Promise<T> {
+  return apiJson<T>(input, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteJson<T>(input: string): Promise<T> {
+  return apiJson<T>(input, {
+    method: "DELETE",
   });
 }

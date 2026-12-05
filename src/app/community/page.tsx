@@ -1,614 +1,636 @@
 "use client";
 
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { FooterGradient } from "@/components/home/FooterGradient";
 import { Navbar } from "@/components/Navbar";
-import { ProtectedRoute } from "@/components/ProtectedRoute";
-import {
-  createCommunityPost,
-  createCommunityPostComment,
-  getCommunityUserName,
-  subscribeCommunityPosts,
-  subscribePostComments,
-  subscribePostLike,
-  toggleCommunityPostLike,
-  type CommunityComment,
-  type CommunityPost,
-} from "@/lib/client/community";
 import { useAuth } from "@/lib/useAuth";
-import { Heart, MessageCircle, Plus, Send, Share2, Sparkles } from "lucide-react";
-import type { AppUser } from "@/lib/auth-client";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { fetchCommunityFeed, setPostLike } from "@/lib/client/member-c";
+import { CommunityMediaImage } from "@/components/community/CommunityMediaImage";
+import {
+  COLOR_OPTIONS,
+  SCENE_OPTIONS,
+  STYLE_OPTIONS,
+  formatSeasonLabel,
+} from "@/components/community/SeasonLabels";
+import type { FeedTab, PublicPostDTO } from "@/lib/member-c/types";
 
-const HOT_TAGS = [
-  "今日OOTD",
-  "穿搭分享",
-  "季型诊断",
-  "色彩灵感",
-  "妆容建议",
-  "通勤穿搭",
-  "校园穿搭",
-  "旅行穿搭",
-  "约会穿搭",
-  "显白配色",
-  "冷暖色调",
-  "春夏秋冬",
-  "购物参考",
-  "风格记录",
+const FEED_TABS: Array<{ key: FeedTab; label: string }> = [
+  { key: "recommended", label: "推荐" },
+  { key: "same_season", label: "同季型" },
+  { key: "latest", label: "最新" },
+  { key: "hot", label: "热门" },
+  { key: "following", label: "关注" },
 ];
 
-const MAX_TAGS = 5;
+const SEASON_FILTERS = [
+  { key: "", label: "全部季型" },
+  { key: "spring", label: "春季型" },
+  { key: "summer", label: "夏季型" },
+  { key: "autumn", label: "秋季型" },
+  { key: "winter", label: "冬季型" },
+];
 
-export default function CommunityPage() {
-  const { currentUser, isAuthenticated, loading: authLoading } = useAuth();
-  const [content, setContent] = useState("");
-  const [posts, setPosts] = useState<CommunityPost[]>([]);
-  const [loadingPosts, setLoadingPosts] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [customTag, setCustomTag] = useState("");
+const COLOR_SWATCH_MAP: Record<string, string> = {
+  蓝: "#4f7cc4",
+  粉: "#e88da5",
+  绿: "#588b76",
+  驼: "#b9936c",
+  白: "#f7f5f0",
+  黑: "#374151",
+};
 
-  const userEmail = currentUser?.email?.trim() ?? "";
-  const userName = useMemo(() => getCommunityUserName(userEmail), [userEmail]);
+function CommunityFeedContent() {
+  const searchParams = useSearchParams();
+  const initialTag = (searchParams.get("tag") ?? "").trim().replace(/^#/, "");
+  const initialKeyword = (searchParams.get("keyword") ?? "").trim();
 
-  useEffect(() => {
-    setLoadingPosts(true);
-    setError("");
+  const { isAuthenticated, loading: authLoading } = useAuth();
 
-    let unsubscribe: (() => void) | undefined;
-    try {
-      unsubscribe = subscribeCommunityPosts(
-        (nextPosts) => {
-          setPosts(nextPosts);
-          setLoadingPosts(false);
-        },
-        () => {
-          setError("社区动态加载失败，请稍后重试");
-          setLoadingPosts(false);
-        },
-      );
-    } catch {
-      setError("社区动态加载失败，请稍后重试");
-      setLoadingPosts(false);
-    }
+  const [activeFeed, setActiveFeed] = useState<FeedTab>("recommended");
+  const [keywordInput, setKeywordInput] = useState(initialKeyword);
+  const [appliedKeyword, setAppliedKeyword] = useState(initialKeyword);
+  const [selectedTag, setSelectedTag] = useState(initialTag);
+  const [selectedSeason, setSelectedSeason] = useState("");
+  const [selectedScene, setSelectedScene] = useState("");
+  const [selectedStyle, setSelectedStyle] = useState("");
+  const [selectedColor, setSelectedColor] = useState("");
+  const [aiOnly, setAiOnly] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
-    return () => {
-      unsubscribe?.();
-    };
-  }, []);
+  const [posts, setPosts] = useState<PublicPostDTO[]>([]);
+  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [feedNotice, setFeedNotice] = useState<string | null>(null);
+  const [viewerSeason, setViewerSeason] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [likeToast, setLikeToast] = useState<string | null>(null);
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    setNotice("");
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedSeason) count += 1;
+    if (selectedScene) count += 1;
+    if (selectedStyle) count += 1;
+    if (selectedColor) count += 1;
+    if (aiOnly) count += 1;
+    return count;
+  }, [selectedSeason, selectedScene, selectedStyle, selectedColor, aiOnly]);
 
-    const trimmedContent = content.trim();
-    if (!isAuthenticated || !currentUser) {
-      setError("登录后即可发布社区动态");
-      return;
-    }
-    if (!trimmedContent) {
-      setError("内容不能为空");
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await createCommunityPost({
-        uid: currentUser.uid,
-        userEmail,
-        userName,
-        content: trimmedContent,
-        tags: selectedTags,
-      });
-      setContent("");
-      setSelectedTags([]);
-      setCustomTag("");
-      setNotice("发布成功");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      setError(`发布失败，请稍后重试${message ? `：${message}` : ""}`);
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  function toggleTag(tag: string) {
-    setNotice("");
-    setError("");
-    setSelectedTags((currentTags) => {
-      if (currentTags.includes(tag)) {
-        return currentTags.filter((item) => item !== tag);
+  const topicChips = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const post of posts) {
+      for (const raw of post.tags) {
+        const clean = raw.trim().replace(/^#/, "");
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          list.push(clean);
+        }
       }
-      if (currentTags.length >= MAX_TAGS) {
-        setError("最多选择 5 个标签");
-        return currentTags;
+    }
+    return list.slice(0, 10);
+  }, [posts]);
+
+  const loadFeed = useCallback(
+    async (cursor = 0, append = false) => {
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+        setError(null);
       }
-      return [...currentTags, tag];
-    });
-  }
 
-  function addCustomTag() {
-    setNotice("");
-    setError("");
-    const tag = customTag.trim().replace(/^#/, "");
-    if (!tag) {
-      return;
-    }
-    if (tag.length > 24) {
-      setError("自定义标签长度不能超过 24 个字符");
-      return;
-    }
-    if (selectedTags.includes(tag)) {
-      setCustomTag("");
-      return;
-    }
-    if (selectedTags.length >= MAX_TAGS) {
-      setError("最多选择 5 个标签");
-      return;
-    }
-    setSelectedTags((currentTags) => [...currentTags, tag]);
-    setCustomTag("");
-  }
-
-  return (
-    <ProtectedRoute>
-      <main className="home-dashboard-shell min-h-screen text-[#181698]">
-        <Navbar />
-        <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 md:pb-16 lg:pt-10">
-          <section className="glass-card-strong rounded-[28px] px-5 py-6 sm:px-8 lg:px-10">
-            <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-              <div>
-                <div className="inline-flex items-center gap-2 rounded-full border border-[#81bfe9]/28 bg-white/50 px-3 py-1 text-xs font-semibold text-[#578af4]">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  ColorSense Community
-                </div>
-                <h1 className="mt-4 text-3xl font-bold text-[#181698] sm:text-4xl">美学社区</h1>
-                <p className="mt-3 max-w-2xl text-base leading-7 text-[#667694]">分享你的色彩诊断、穿搭灵感与每日 OOTD</p>
-              </div>
-              <div className="rounded-2xl border border-[#81bfe9]/24 bg-white/54 px-4 py-3 text-sm text-[#667694] shadow-sm">
-                {isAuthenticated ? (
-                  <p>
-                    当前身份：<span className="font-semibold text-[#181698]">{userName}</span>
-                  </p>
-                ) : (
-                  <p>登录后即可发布社区动态</p>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <section className="grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)]">
-            <form onSubmit={handleSubmit} className="glass-card rounded-[28px] p-5 sm:p-6">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-bold text-[#181698]">发布动态</h2>
-                  <p className="mt-2 text-sm leading-6 text-[#667694]">登录后即可发布社区动态</p>
-                </div>
-                <span className="rounded-full bg-[#eef6ff] px-3 py-1 text-xs font-semibold text-[#578af4]">实时同步</span>
-              </div>
-
-              <textarea
-                value={content}
-                onChange={(event) => setContent(event.target.value)}
-                rows={7}
-                placeholder="分享今天的穿搭灵感、季型体验或色彩发现..."
-                className="mt-5 block w-full resize-none rounded-2xl border border-[#81bfe9]/28 bg-white/72 px-4 py-3 text-sm leading-7 text-slate-800 outline-none transition placeholder:text-[#8f9bb2] focus:border-[#578af4] focus:ring-4 focus:ring-[#81bfe9]/20"
-                disabled={submitting || authLoading}
-              />
-
-              <div className="mt-5">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-sm font-semibold text-[#181698]">动态标签</p>
-                  <p className="text-xs font-medium text-[#8f9bb2]">{selectedTags.length}/{MAX_TAGS}</p>
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {HOT_TAGS.map((tag) => {
-                    const selected = selectedTags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => toggleTag(tag)}
-                        className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                          selected
-                            ? "border-[#578af4] bg-[#181698] text-white shadow-[0_10px_22px_rgba(24,22,152,0.18)]"
-                            : "border-[#81bfe9]/24 bg-white/56 text-[#667694] hover:bg-[#eef6ff] hover:text-[#181698]"
-                        }`}
-                      >
-                        #{tag}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="mt-3 flex gap-2">
-                  <input
-                    value={customTag}
-                    onChange={(event) => setCustomTag(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        addCustomTag();
-                      }
-                    }}
-                    placeholder="添加自定义标签"
-                    className="min-w-0 flex-1 rounded-2xl border border-[#81bfe9]/28 bg-white/72 px-4 py-2 text-sm text-slate-800 outline-none transition placeholder:text-[#8f9bb2] focus:border-[#578af4] focus:ring-4 focus:ring-[#81bfe9]/20"
-                  />
-                  <button
-                    type="button"
-                    onClick={addCustomTag}
-                    className="inline-flex min-h-10 items-center justify-center gap-1 rounded-2xl border border-[#81bfe9]/28 bg-white/64 px-4 text-sm font-semibold text-[#181698] hover:bg-[#eef6ff]"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    添加
-                  </button>
-                </div>
-              </div>
-
-              {selectedTags.length > 0 && (
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  {selectedTags.map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => toggleTag(tag)}
-                      className="rounded-full border border-[#81bfe9]/24 bg-[#eef6ff] px-3 py-1 text-xs font-semibold text-[#181698] hover:bg-white"
-                    >
-                      #{tag}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {selectedTags.length === 0 && (
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  {["今日OOTD", "穿搭分享"].map((tag) => (
-                    <span key={tag} className="rounded-full border border-[#81bfe9]/24 bg-white/56 px-3 py-1 text-xs font-semibold text-[#667694]">
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {error && <p className="mt-4 rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-600">{error}</p>}
-              {notice && <p className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">{notice}</p>}
-
-              <button
-                type="submit"
-                disabled={submitting || authLoading || !isAuthenticated}
-                className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#181698] px-5 py-3 text-sm font-semibold text-white shadow-[0_18px_38px_rgba(24,22,152,0.2)] transition hover:bg-[#578af4] disabled:cursor-not-allowed disabled:bg-[#bcc6d7]"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                {submitting ? "发布中..." : "发布"}
-              </button>
-            </form>
-
-            <section className="min-w-0">
-              <div className="mb-4 flex items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-bold text-[#181698]">社区动态</h2>
-                  <p className="mt-1 text-sm text-[#667694]">所有登录用户都可以查看最新分享</p>
-                </div>
-                <span className="rounded-full border border-[#81bfe9]/24 bg-white/52 px-3 py-1 text-xs font-semibold text-[#667694]">{posts.length} 条</span>
-              </div>
-
-              {loadingPosts && <StateCard text="正在加载社区动态..." />}
-              {!loadingPosts && posts.length === 0 && <StateCard text="还没有社区动态，发布第一条色彩灵感吧" />}
-              {!loadingPosts && posts.length > 0 && (
-                <div className="grid gap-4">
-                  {posts.map((post) => (
-                    <CommunityPostCard
-                      key={post.id}
-                      post={post}
-                      currentUser={currentUser}
-                      isAuthenticated={isAuthenticated}
-                      userName={userName}
-                      onError={setError}
-                      onNotice={setNotice}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-          </section>
-        </div>
-        <FooterGradient />
-      </main>
-    </ProtectedRoute>
-  );
-}
-
-function CommunityPostCard({
-  post,
-  currentUser,
-  isAuthenticated,
-  userName,
-  onError,
-  onNotice,
-}: {
-  post: CommunityPost;
-  currentUser: AppUser | null;
-  isAuthenticated: boolean;
-  userName: string;
-  onError: (message: string) => void;
-  onNotice: (message: string) => void;
-}) {
-  const [liked, setLiked] = useState(false);
-  const [likeLoading, setLikeLoading] = useState(false);
-  const [commentsOpen, setCommentsOpen] = useState(false);
-  const [comments, setComments] = useState<CommunityComment[]>([]);
-  const [commentsLoading, setCommentsLoading] = useState(false);
-  const [commentContent, setCommentContent] = useState("");
-  const [commentSubmitting, setCommentSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (!currentUser) {
-      setLiked(false);
-      return;
-    }
-
-    let unsubscribe: (() => void) | undefined;
-    try {
-      unsubscribe = subscribePostLike(
-        post.id,
-        currentUser.uid,
-        (nextLiked) => setLiked(nextLiked),
-        () => onError("点赞状态加载失败，请稍后重试"),
-      );
-    } catch {
-      onError("点赞状态加载失败，请稍后重试");
-    }
-
-    return () => {
-      unsubscribe?.();
-    };
-  }, [currentUser, onError, post.id]);
-
-  useEffect(() => {
-    if (!commentsOpen) {
-      return;
-    }
-
-    setCommentsLoading(true);
-    let unsubscribe: (() => void) | undefined;
-    try {
-      unsubscribe = subscribePostComments(
-        post.id,
-        (nextComments) => {
-          setComments(nextComments);
-          setCommentsLoading(false);
-        },
-        () => {
-          onError("评论加载失败，请稍后重试");
-          setCommentsLoading(false);
-        },
-      );
-    } catch {
-      onError("评论加载失败，请稍后重试");
-      setCommentsLoading(false);
-    }
-
-    return () => {
-      unsubscribe?.();
-    };
-  }, [commentsOpen, onError, post.id]);
-
-  async function handleLike() {
-    onError("");
-    onNotice("");
-    if (!isAuthenticated || !currentUser) {
-      onError("登录后即可点赞");
-      return;
-    }
-
-    setLikeLoading(true);
-    try {
-      await toggleCommunityPostLike({
-        postId: post.id,
-        uid: currentUser.uid,
-        userEmail: currentUser.email ?? "",
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      onError(`点赞失败，请稍后重试${message ? `：${message}` : ""}`);
-    } finally {
-      setLikeLoading(false);
-    }
-  }
-
-  async function handleCommentSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    onError("");
-    onNotice("");
-    if (!isAuthenticated || !currentUser) {
-      onError("登录后即可评论");
-      return;
-    }
-
-    const trimmedContent = commentContent.trim();
-    if (!trimmedContent) {
-      return;
-    }
-
-    setCommentSubmitting(true);
-    try {
-      await createCommunityPostComment(post.id, {
-        uid: currentUser.uid,
-        userEmail: currentUser.email ?? "",
-        userName,
-        content: trimmedContent,
-      });
-      setCommentContent("");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      onError(`评论发送失败，请稍后重试${message ? `：${message}` : ""}`);
-    } finally {
-      setCommentSubmitting(false);
-    }
-  }
-
-  async function handleShare() {
-    onError("");
-    onNotice("");
-    const shareUrl = `${window.location.origin}/community?post=${encodeURIComponent(post.id)}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: "ColorSense 美学社区",
-          text: "分享一条来自 ColorSense 美学社区的动态",
-          url: shareUrl,
+      try {
+        const res = await fetchCommunityFeed({
+          feed: activeFeed,
+          keyword: appliedKeyword || undefined,
+          tag: selectedTag || undefined,
+          season: selectedSeason || undefined,
+          scene: selectedScene || undefined,
+          style: selectedStyle || undefined,
+          color: selectedColor || undefined,
+          aiOnly: aiOnly || undefined,
+          cursor,
+          limit: 16,
         });
-        return;
+        setPosts((prev) => (append ? [...prev, ...res.posts] : res.posts));
+        setNextCursor(res.nextCursor);
+        setFeedNotice(res.feedNotice ?? null);
+        setViewerSeason(res.viewerSeason ?? null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "社区内容加载失败，请稍后重试。");
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
       }
+    },
+    [
+      activeFeed,
+      appliedKeyword,
+      selectedTag,
+      selectedSeason,
+      selectedScene,
+      selectedStyle,
+      selectedColor,
+      aiOnly,
+    ],
+  );
 
-      await navigator.clipboard.writeText(shareUrl);
-      onNotice("链接已复制，可以分享给朋友了");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      onError(`分享失败，请稍后重试${message ? `：${message}` : ""}`);
+  useEffect(() => {
+    if (authLoading) return;
+    void loadFeed(0, false);
+  }, [authLoading, loadFeed]);
+
+  function resetAllFilters() {
+    setKeywordInput("");
+    setAppliedKeyword("");
+    setSelectedTag("");
+    setSelectedSeason("");
+    setSelectedScene("");
+    setSelectedStyle("");
+    setSelectedColor("");
+    setAiOnly(false);
+  }
+
+  async function handleToggleLike(post: PublicPostDTO) {
+    if (!isAuthenticated) {
+      setLikeToast("请先登录后再点赞收藏喜欢的穿搭作品。");
+      window.setTimeout(() => setLikeToast(null), 2600);
+      return;
+    }
+
+    const nextLiked = !post.viewerState.liked;
+    setPosts((prev) =>
+      prev.map((item) =>
+        item.id === post.id
+          ? {
+              ...item,
+              stats: {
+                ...item.stats,
+                likes: Math.max(0, item.stats.likes + (nextLiked ? 1 : -1)),
+              },
+              viewerState: { ...item.viewerState, liked: nextLiked },
+            }
+          : item,
+      ),
+    );
+
+    try {
+      const res = await setPostLike(post.id, nextLiked);
+      setPosts((prev) =>
+        prev.map((item) =>
+          item.id === post.id
+            ? {
+                ...item,
+                stats: { ...item.stats, likes: res.likeCount },
+                viewerState: { ...item.viewerState, liked: res.liked },
+              }
+            : item,
+        ),
+      );
+    } catch (err) {
+      // Revert optimistic toggle on error.
+      setPosts((prev) =>
+        prev.map((item) =>
+          item.id === post.id
+            ? {
+                ...item,
+                stats: { ...item.stats, likes: post.stats.likes },
+                viewerState: { ...item.viewerState, liked: post.viewerState.liked },
+              }
+            : item,
+        ),
+      );
+      setLikeToast(err instanceof Error ? err.message : "点赞失败，请重试。");
+      window.setTimeout(() => setLikeToast(null), 2600);
     }
   }
 
   return (
-    <article className="glass-card rounded-[28px] p-5 sm:p-6">
-      <div className="flex items-start gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[linear-gradient(135deg,#578af4,#81bfe9)] text-sm font-bold text-white">
-          {post.userName.slice(0, 1).toUpperCase()}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="max-w-full truncate text-base font-bold text-[#181698]" title={post.userEmail || post.userName}>
-              {post.userName}
-            </h3>
-            {post.seasonType && <span className="rounded-full bg-[#eef6ff] px-2.5 py-1 text-xs font-semibold text-[#578af4]">{post.seasonType}</span>}
+    <main className="pb-16">
+      {/* Compact translucent community top bar */}
+      <div className="border-b border-[#81bfe9]/20 bg-white/64 backdrop-blur-[20px]">
+        <div className="mx-auto max-w-6xl px-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-lg font-bold text-[#181698] sm:text-xl">穿搭社区</h1>
+              {viewerSeason && (
+                <span className="rounded-full bg-[#eef6ff] px-2.5 py-0.5 text-xs font-semibold text-[#181698] ring-1 ring-[#81bfe9]/30">
+                  我的季型：{formatSeasonLabel(viewerSeason)}
+                </span>
+              )}
+            </div>
+
+            <Link
+              href="/community/publish"
+              className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-[#578af4] px-4 text-xs font-semibold text-white shadow-[0_14px_30px_rgba(87,138,244,0.24)] transition hover:bg-[#181698] sm:text-sm"
+            >
+              + 发布作品
+            </Link>
           </div>
-          <p className="mt-1 text-xs text-[#8f9bb2]">{formatPostTime(post.createdAt)}</p>
-        </div>
-      </div>
 
-      <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">{post.content}</p>
-
-      {post.tags && post.tags.length > 0 && (
-        <div className="mt-4 flex flex-wrap gap-2">
-          {post.tags.map((tag) => (
-            <span key={tag} className="rounded-full border border-[#81bfe9]/20 bg-white/52 px-3 py-1 text-xs font-semibold text-[#667694]">
-              #{tag}
-            </span>
-          ))}
-        </div>
-      )}
-
-      <div className="mt-5 grid grid-cols-3 gap-2 border-t border-[#81bfe9]/18 pt-4 text-sm text-[#667694] sm:flex">
-        <InteractionButton
-          active={liked}
-          disabled={likeLoading}
-          icon={<Heart className={`h-4 w-4 ${liked ? "fill-current" : ""}`} />}
-          label={`${liked ? "❤️" : "♡"} ${post.likeCount}`}
-          onClick={handleLike}
-        />
-        <InteractionButton
-          active={commentsOpen}
-          icon={<MessageCircle className="h-4 w-4" />}
-          label={`评论 ${post.commentCount}`}
-          onClick={() => {
-            if (!isAuthenticated || !currentUser) {
-              onError("登录后即可评论");
-              return;
-            }
-            setCommentsOpen((value) => !value);
-          }}
-        />
-        <InteractionButton icon={<Share2 className="h-4 w-4" />} label="分享" onClick={handleShare} />
-      </div>
-
-      {commentsOpen && (
-        <div className="mt-4 rounded-3xl border border-[#81bfe9]/18 bg-white/42 p-4">
-          <form onSubmit={handleCommentSubmit} className="flex flex-col gap-3 sm:flex-row">
-            <input
-              value={commentContent}
-              onChange={(event) => setCommentContent(event.target.value)}
-              placeholder="写下你的评论..."
-              className="min-w-0 flex-1 rounded-2xl border border-[#81bfe9]/24 bg-white/72 px-4 py-2 text-sm text-slate-800 outline-none transition placeholder:text-[#8f9bb2] focus:border-[#578af4] focus:ring-4 focus:ring-[#81bfe9]/20"
-              disabled={commentSubmitting}
-            />
+          {/* Search + Filter Toggle */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAppliedKeyword(keywordInput.trim());
+            }}
+            className="mt-3 flex flex-wrap items-center gap-2"
+          >
+            <div className="relative min-w-[200px] flex-1">
+              <input
+                type="search"
+                value={keywordInput}
+                onChange={(e) => setKeywordInput(e.target.value)}
+                placeholder="搜索穿搭关键词、#标签或作者"
+                className="min-h-[40px] w-full rounded-full border border-[#81bfe9]/32 bg-white/78 px-4 text-sm text-[#181698] placeholder:text-[#8f9bb2] focus:border-[#578af4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#578af4]/20"
+              />
+            </div>
             <button
               type="submit"
-              disabled={commentSubmitting || !commentContent.trim()}
-              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-2xl bg-[#181698] px-4 text-sm font-semibold text-white transition hover:bg-[#578af4] disabled:cursor-not-allowed disabled:bg-[#bcc6d7]"
+              className="min-h-[40px] rounded-full bg-[#578af4] px-4 text-xs font-semibold text-white shadow-[0_10px_24px_rgba(87,138,244,0.2)] transition hover:bg-[#181698]"
             >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              发送
+              搜索
+            </button>
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((prev) => !prev)}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition ${
+                filtersOpen || activeFilterCount > 0
+                  ? "border-[#578af4] bg-[#eef6ff] text-[#181698]"
+                  : "border-[#81bfe9]/34 bg-white/72 text-[#181698] hover:bg-white"
+              }`}
+            >
+              <span>筛选</span>
+              {activeFilterCount > 0 && (
+                <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#578af4] px-1 text-[10px] text-white">
+                  {activeFilterCount}
+                </span>
+              )}
             </button>
           </form>
 
-          <div className="mt-4 grid gap-3">
-            {commentsLoading && <p className="text-sm text-[#8f9bb2]">正在加载评论...</p>}
-            {!commentsLoading && comments.length === 0 && <p className="text-sm text-[#8f9bb2]">还没有评论，来写第一条吧</p>}
-            {!commentsLoading &&
-              comments.map((comment) => (
-                <div key={comment.id} className="rounded-2xl bg-white/58 px-4 py-3">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#8f9bb2]">
-                    <span className="font-semibold text-[#181698]">{comment.userName}</span>
-                    <span>{formatPostTime(comment.createdAt)}</span>
-                  </div>
-                  <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">{comment.content}</p>
-                </div>
-              ))}
+          {/* Feed Tabs */}
+          <div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-1">
+            {FEED_TABS.map((tab) => {
+              const active = activeFeed === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveFeed(tab.key)}
+                  className={`min-h-[38px] shrink-0 rounded-full px-4 text-xs font-semibold transition sm:text-sm ${
+                    active
+                      ? "bg-[#181698] text-white shadow-[0_10px_24px_rgba(24,22,152,0.18)]"
+                      : "border border-[#81bfe9]/24 bg-white/58 text-[#667694] hover:bg-white hover:text-[#181698]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
+
+          {/* Collapsible Filters Drawer */}
+          {filtersOpen && (
+            <div className="glass-card mt-3 space-y-3 rounded-[20px] p-3.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 font-semibold text-[#181698]">季型</span>
+                {SEASON_FILTERS.map((item) => (
+                  <button
+                    key={item.key || "all"}
+                    type="button"
+                    onClick={() => setSelectedSeason(item.key)}
+                    className={`min-h-[34px] rounded-full px-3 font-medium transition ${
+                      selectedSeason === item.key
+                        ? "bg-[#181698] text-white"
+                        : "border border-[#81bfe9]/22 bg-white/72 text-[#667694] hover:bg-white hover:text-[#181698]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 font-semibold text-[#181698]">场景</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedScene("")}
+                  className={`min-h-[34px] rounded-full px-3 font-medium transition ${
+                    !selectedScene
+                      ? "bg-[#181698] text-white"
+                      : "border border-[#81bfe9]/22 bg-white/72 text-[#667694] hover:bg-white hover:text-[#181698]"
+                  }`}
+                >
+                  不限
+                </button>
+                {SCENE_OPTIONS.map((scene) => (
+                  <button
+                    key={scene}
+                    type="button"
+                    onClick={() => setSelectedScene(selectedScene === scene ? "" : scene)}
+                    className={`min-h-[34px] rounded-full px-3 font-medium transition ${
+                      selectedScene === scene
+                        ? "bg-[#181698] text-white"
+                        : "border border-[#81bfe9]/22 bg-white/72 text-[#667694] hover:bg-white hover:text-[#181698]"
+                    }`}
+                  >
+                    {scene}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 font-semibold text-[#181698]">风格</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedStyle("")}
+                  className={`min-h-[34px] rounded-full px-3 font-medium transition ${
+                    !selectedStyle
+                      ? "bg-[#181698] text-white"
+                      : "border border-[#81bfe9]/22 bg-white/72 text-[#667694] hover:bg-white hover:text-[#181698]"
+                  }`}
+                >
+                  不限
+                </button>
+                {STYLE_OPTIONS.map((style) => (
+                  <button
+                    key={style}
+                    type="button"
+                    onClick={() => setSelectedStyle(selectedStyle === style ? "" : style)}
+                    className={`min-h-[34px] rounded-full px-3 font-medium transition ${
+                      selectedStyle === style
+                        ? "bg-[#181698] text-white"
+                        : "border border-[#81bfe9]/22 bg-white/72 text-[#667694] hover:bg-white hover:text-[#181698]"
+                    }`}
+                  >
+                    {style}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-[#181698]">主色</span>
+                  {COLOR_OPTIONS.map((color) => {
+                    const active = selectedColor === color.value;
+                    return (
+                      <button
+                        key={color.value}
+                        type="button"
+                        onClick={() => setSelectedColor(active ? "" : color.value)}
+                        title={color.label}
+                        className={`h-7 w-7 rounded-full border-2 transition ${
+                          active ? "scale-110 border-[#181698] ring-2 ring-[#578af4]/35" : "border-white/90 shadow-sm"
+                        }`}
+                        style={{ backgroundColor: COLOR_SWATCH_MAP[color.value] || "#d1d5db" }}
+                        aria-label={`按 ${color.label} 筛选`}
+                      />
+                    );
+                  })}
+                  <label className="ml-2 inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 text-[#667694]">
+                    <input
+                      type="checkbox"
+                      checked={aiOnly}
+                      onChange={(e) => setAiOnly(e.target.checked)}
+                      className="h-4 w-4 accent-[#578af4]"
+                    />
+                    <span>仅看 AI 参考</span>
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="min-h-[34px] rounded-full px-3 font-medium text-[#667694] hover:bg-white hover:text-[#181698]"
+                >
+                  重置全部筛选
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Real topic chips from feed */}
+          {(topicChips.length > 0 || selectedTag || appliedKeyword) && (
+            <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
+              {selectedTag && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTag("")}
+                  className="min-h-[36px] shrink-0 rounded-full bg-[#181698] px-3 text-xs font-semibold text-white"
+                >
+                  #{selectedTag} ×
+                </button>
+              )}
+              {appliedKeyword && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKeywordInput("");
+                    setAppliedKeyword("");
+                  }}
+                  className="min-h-[36px] shrink-0 rounded-full bg-[#eef6ff] px-3 text-xs font-semibold text-[#181698] ring-1 ring-[#81bfe9]/30"
+                >
+                  关键词：{appliedKeyword} ×
+                </button>
+              )}
+              {topicChips
+                .filter((tag) => tag !== selectedTag)
+                .map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setSelectedTag(tag)}
+                    className="min-h-[36px] shrink-0 rounded-full border border-[#81bfe9]/28 bg-white/72 px-3 text-xs font-medium text-[#667694] hover:border-[#578af4] hover:bg-white hover:text-[#181698]"
+                  >
+                    #{tag}
+                  </button>
+                ))}
+            </div>
+          )}
         </div>
-      )}
-    </article>
+      </div>
+
+      {/* Main Waterfall Content */}
+      <div className="mx-auto max-w-6xl px-3 pt-4 sm:px-4 sm:pt-6">
+        {feedNotice && (
+          <div className="glass-card mb-4 rounded-xl px-4 py-2.5 text-xs text-[#667694]">
+            {feedNotice}
+          </div>
+        )}
+
+        {likeToast && (
+          <div className="fixed bottom-5 left-1/2 z-40 -translate-x-1/2 rounded-full bg-[#181698] px-4 py-2 text-xs text-white shadow-[0_16px_36px_rgba(24,22,152,0.28)]">
+            {likeToast}
+          </div>
+        )}
+
+        {error ? (
+          <div className="glass-card-strong rounded-[20px] border-rose-200 p-8 text-center">
+            <p className="text-sm text-rose-700">{error}</p>
+            <button
+              type="button"
+              onClick={() => void loadFeed(0, false)}
+              className="mt-4 min-h-[40px] rounded-full bg-[#578af4] px-5 text-xs font-semibold text-white hover:bg-[#181698]"
+            >
+              重新加载
+            </button>
+          </div>
+        ) : loading ? (
+          <div className="columns-2 gap-3 sm:gap-4 md:columns-3 lg:columns-4">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="glass-card mb-3 break-inside-avoid overflow-hidden rounded-[20px] sm:mb-4"
+              >
+                <div className={`animate-pulse bg-[#eef6ff] ${idx % 2 === 0 ? "aspect-[3/4]" : "aspect-[4/5]"}`} />
+                <div className="space-y-2 p-3">
+                  <div className="h-3.5 w-4/5 animate-pulse rounded bg-[#eef6ff]" />
+                  <div className="h-3 w-1/2 animate-pulse rounded bg-[#eef6ff]/70" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : posts.length === 0 ? (
+          <div className="glass-card-strong rounded-[20px] p-10 text-center">
+            <p className="text-base font-bold text-[#181698]">暂无符合条件的公开穿搭</p>
+            <p className="mt-1.5 text-xs font-light text-[#667694]">
+              可以尝试重置筛选条件，或者发布你的第一组配色灵感。
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-3">
+              {(activeFilterCount > 0 || appliedKeyword || selectedTag) && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="min-h-[40px] rounded-full border border-[#81bfe9]/34 bg-white/70 px-5 text-xs font-semibold text-[#181698] hover:bg-white"
+                >
+                  清空筛选
+                </button>
+              )}
+              <Link
+                href="/community/publish"
+                className="inline-flex min-h-[40px] items-center rounded-full bg-[#578af4] px-5 text-xs font-semibold text-white shadow-[0_14px_30px_rgba(87,138,244,0.24)] hover:bg-[#181698]"
+              >
+                去发一条笔记
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="columns-2 gap-3 sm:gap-4 md:columns-3 lg:columns-4">
+              {posts.map((post) => {
+                const seasonBadge = post.adaptedSeasons[0]
+                  ? formatSeasonLabel(post.adaptedSeasons[0])
+                  : post.author.seasonType
+                    ? formatSeasonLabel(post.author.seasonType)
+                    : null;
+
+                return (
+                  <article
+                    key={post.id}
+                    className="glass-card mb-3 break-inside-avoid overflow-hidden rounded-[20px] transition hover:-translate-y-0.5 hover:shadow-[0_24px_54px_-24px_rgba(24,22,152,0.16)] sm:mb-4"
+                  >
+                    <Link href={`/community/posts/${post.id}`} className="block">
+                      {post.coverUrl ? (
+                        <div className="relative min-h-[160px] overflow-hidden bg-[#eef6ff]/65">
+                          <CommunityMediaImage
+                            src={post.coverUrl}
+                            alt={post.title}
+                            isPublic
+                            className="w-full object-cover"
+                          />
+                          {post.media.length > 1 && (
+                            <span className="absolute right-2 top-2 rounded-full bg-[#181698]/72 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+                              1/{post.media.length}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="bg-gradient-to-br from-[#eef6ff]/90 to-white/75 px-3.5 py-5">
+                          <p className="line-clamp-4 text-xs leading-relaxed text-[#181698]/85 sm:text-sm">
+                            {post.content}
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="px-3 pt-2.5">
+                        <h2 className="line-clamp-2 text-xs font-semibold leading-snug text-[#181698] sm:text-sm">
+                          {post.title}
+                        </h2>
+                        {seasonBadge && (
+                          <span className="mt-1.5 inline-block rounded-full bg-[#eef6ff] px-2 py-0.5 text-[10px] font-semibold text-[#578af4] ring-1 ring-[#81bfe9]/28">
+                            {seasonBadge}
+                          </span>
+                        )}
+                      </div>
+                    </Link>
+
+                    <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-2">
+                      <Link
+                        href={`/community/users/${post.author.uid}`}
+                        className="flex min-h-[36px] min-w-0 items-center gap-1.5 text-xs text-[#667694] hover:text-[#181698]"
+                      >
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#578af4]/15 text-[10px] font-semibold text-[#181698]">
+                          {(post.author.nickname || "U").slice(0, 1).toUpperCase()}
+                        </span>
+                        <span className="truncate">{post.author.nickname}</span>
+                      </Link>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleLike(post)}
+                        aria-label={post.viewerState.liked ? "取消点赞" : "点赞"}
+                        className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full px-2.5 text-xs transition ${
+                          post.viewerState.liked
+                            ? "text-rose-600"
+                            : "text-[#667694] hover:bg-[#eef6ff] hover:text-[#181698]"
+                        }`}
+                      >
+                        <span>{post.viewerState.liked ? "♥" : "♡"}</span>
+                        <span>{post.stats.likes}</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {nextCursor !== null && (
+              <div className="mt-6 text-center">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void loadFeed(nextCursor, true)}
+                  className="inline-flex min-h-[42px] items-center justify-center rounded-full border border-[#81bfe9]/34 bg-white/75 px-7 text-xs font-semibold text-[#181698] hover:bg-white disabled:opacity-60"
+                >
+                  {loadingMore ? "加载更多穿搭..." : "加载更多"}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </main>
   );
 }
 
-function InteractionButton({
-  icon,
-  label,
-  active = false,
-  disabled = false,
-  onClick,
-}: {
-  icon: ReactNode;
-  label: string;
-  active?: boolean;
-  disabled?: boolean;
-  onClick?: () => void;
-}) {
+export default function CommunityFeedPage() {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-2xl px-3 font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
-        active ? "bg-rose-50 text-rose-600" : "bg-white/48 text-[#667694] hover:bg-[#eef6ff] hover:text-[#181698]"
-      }`}
-    >
-      {icon}
-      <span className="truncate">{label}</span>
-    </button>
+    <div className="home-dashboard-shell min-h-screen text-[#181698]">
+      <Navbar />
+      <Suspense
+        fallback={
+          <main className="px-4 py-12 text-center text-sm text-[#667694]">
+            正在加载穿搭社区...
+          </main>
+        }
+      >
+        <CommunityFeedContent />
+      </Suspense>
+      <FooterGradient />
+    </div>
   );
-}
-
-function StateCard({ text }: { text: string }) {
-  return <div className="glass-card rounded-[28px] px-5 py-10 text-center text-sm font-medium text-[#667694]">{text}</div>;
-}
-
-function formatPostTime(value: string | null) {
-  if (!value) {
-    return "刚刚";
-  }
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "刚刚";
-  }
-
-  return date.toLocaleString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }

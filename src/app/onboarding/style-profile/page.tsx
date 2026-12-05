@@ -1,6 +1,7 @@
 ﻿import { Navbar } from "@/components/Navbar";
 import { FooterGradient } from "@/components/home/FooterGradient";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
+import { SkipOnboardingButton } from "@/components/profile/SkipOnboardingButton";
 import { StyleProfileForm } from "@/components/profile/StyleProfileForm";
 
 export default function OnboardingStyleProfilePage() {
@@ -14,8 +15,9 @@ export default function OnboardingStyleProfilePage() {
             <p className="text-sm font-semibold text-indigo-700">个人形象问卷</p>
             <h1 className="mt-2 text-3xl font-bold text-slate-950">完善你的个人形象信息</h1>
             <p className="mt-4 leading-7 text-slate-600">
-              必填信息用于保存并开始诊断，选填信息会用于后续 AI 个性化档案生成。不确定的外貌信息可以先留空，之后也可以回来修改。
+              必填信息用于保存并开始诊断，选填信息会用于后续 AI 个性化档案生成。不确定的外貌信息可以先留空，也可以点击跳过先浏览社区与创作。
             </p>
+            <SkipOnboardingButton />
           </div>
           <div className="relative mt-8">
             <StyleProfileForm redirectPath="/upload" submitLabel="保存" />

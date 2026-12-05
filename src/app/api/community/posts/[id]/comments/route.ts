@@ -1,81 +1,38 @@
 import { NextResponse } from "next/server";
-import { verifyAuth } from "@/lib/auth-server";
-import { createPostComment, getCommunityPostById, listPostComments } from "@/lib/server/community";
-import { getCommunityUserName } from "@/lib/community-types";
+import { handleMemberCApiError, parseJsonBody } from "@/lib/server/member-c/http";
+import {
+  getMemberCService,
+  getOptionalMemberCUser,
+  requireMemberCUser,
+} from "@/lib/server/member-c/runtime";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 interface RouteContext {
-  params: {
-    id: string;
-  };
+  params: { id: string };
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-}
-
-function asString(value: unknown) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-export async function GET(_request: Request, { params }: RouteContext) {
-  const user = await verifyAuth();
-  if (!user) {
-    return NextResponse.json({ success: false, error: "UNAUTHORIZED" }, { status: 401 });
-  }
-
+export async function GET(request: Request, { params }: RouteContext) {
   try {
-    const comments = await listPostComments(params.id);
-    return NextResponse.json({ success: true, comments });
+    const viewer = await getOptionalMemberCUser();
+    const url = new URL(request.url);
+    const cursor = Math.max(0, Number(url.searchParams.get("cursor") ?? 0) || 0);
+    const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") ?? 20) || 20));
+    const result = await getMemberCService().listPostComments(params.id, viewer, { cursor, limit });
+    return NextResponse.json({ success: true, ...result });
   } catch (error) {
-    console.error("[api/community/posts/:id/comments] list failed", {
-      postId: params.id,
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return NextResponse.json({ success: false, error: "LOAD_FAILED" }, { status: 500 });
+    return handleMemberCApiError("api/community/posts/:id/comments", error);
   }
 }
 
 export async function POST(request: Request, { params }: RouteContext) {
-  const user = await verifyAuth();
-  if (!user) {
-    return NextResponse.json({ success: false, error: "UNAUTHORIZED" }, { status: 401 });
-  }
-
-  let payload: unknown;
   try {
-    payload = await request.json();
-  } catch {
-    return NextResponse.json({ success: false, error: "INVALID_JSON" }, { status: 400 });
-  }
-
-  const body = asRecord(payload);
-  const content = asString(body.content);
-  if (!content) {
-    return NextResponse.json({ success: false, error: "COMMENT_CONTENT_REQUIRED" }, { status: 400 });
-  }
-
-  try {
-    const post = await getCommunityPostById(params.id);
-    if (!post) {
-      return NextResponse.json({ success: false, error: "POST_NOT_FOUND" }, { status: 404 });
-    }
-
-    const email = user.email ?? asString(body.userEmail);
-    const id = await createPostComment(params.id, {
-      uid: user.uid,
-      userEmail: email,
-      userName: asString(body.userName) || getCommunityUserName(email),
-      content,
-    });
-    return NextResponse.json({ success: true, id });
+    const actor = await requireMemberCUser();
+    const body = await parseJsonBody(request);
+    const comment = await getMemberCService().createPostComment(params.id, actor, body);
+    return NextResponse.json({ success: true, id: comment.id, comment }, { status: 201 });
   } catch (error) {
-    console.error("[api/community/posts/:id/comments] create failed", {
-      postId: params.id,
-      userId: user.uid,
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return NextResponse.json({ success: false, error: "CREATE_FAILED" }, { status: 500 });
+    return handleMemberCApiError("api/community/posts/:id/comments", error);
   }
 }
