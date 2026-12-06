@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ShieldCheck } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { FooterGradient } from "@/components/home/FooterGradient";
 import { EmailLoginForm } from "@/components/EmailLoginForm";
@@ -95,6 +97,17 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
           )}
 
           <div className="mt-6">{authMode === "login" ? <EmailLoginForm nextPath={nextPath} /> : <EmailRegisterForm nextPath={nextPath} />}</div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-indigo-100/90 pt-4 text-xs text-slate-600">
+            <span>社区管理员或内容审核员？</span>
+            <Link
+              href="/admin/login"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200/80 bg-indigo-50/75 px-3 py-1.5 font-semibold text-[#181698] transition hover:bg-indigo-100/80"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-[#578af4]" aria-hidden="true" />
+              管理员登录
+            </Link>
+          </div>
         </div>
       </section>
       <FooterGradient />

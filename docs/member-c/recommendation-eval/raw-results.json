@@ -1,0 +1,676 @@
+{
+  "meta": {
+    "generatedFor": "Member C Community Recommendation Offline Evaluation",
+    "seed": 20261205,
+    "fixedNowIso": "2026-12-06T00:00:00.000Z",
+    "fixedNowMs": 1796515200000,
+    "timeBaseNote": "rankAndFilterPosts 离线指标评测显式传入 FIXED_NOW_MS 以保证完全可复现；MemberCService.listCommunityFeed 内部调用 rankAndFilterPosts 时未传 nowMs（默认 Date.now()），全链路校验与耗时测量已如实覆盖该路径。",
+    "disclaimer": "模拟数据评估结果仅用于离线机制验证与算法诊断，不等同于真实用户线上推荐效果。"
+  },
+  "datasetSummary": {
+    "totalUsers": 100,
+    "cohortCounts": {
+      "full_profile": 60,
+      "cold_start": 10,
+      "diag_only": 8,
+      "pref_only": 8,
+      "low_conf_diag": 6,
+      "cn_color_pref": 4,
+      "high_active": 4
+    },
+    "totalPosts": 1000,
+    "publishedPosts": 895,
+    "nonPublicPosts": 105,
+    "dirtyPosts": 10,
+    "postStatusCounts": {
+      "published": 895,
+      "pending_review": 25,
+      "rejected": 20,
+      "hidden": 20,
+      "removed": 20,
+      "deleted": 19,
+      "draft": 1
+    },
+    "postArchetypeCounts": {
+      "normal_season": 440,
+      "multi_season": 95,
+      "legacy_untagged": 85,
+      "viral_low_match": 45,
+      "niche_high_match": 120,
+      "ai_generated": 100,
+      "non_public": 105,
+      "dirty": 10
+    },
+    "totalInteractions": 10000,
+    "trainInteractions": 7959,
+    "heldoutInteractions": 2041,
+    "interactionTypeCounts": {
+      "view": 4500,
+      "like": 2500,
+      "favorite": 1300,
+      "comment": 1100,
+      "recreation": 600
+    },
+    "followEdges": 583,
+    "blockEdges": 10,
+    "distinctPublishedAuthors": 96,
+    "catalogMeanHeat": 0.284669,
+    "topDecileHeatThreshold": 0.3789
+  },
+  "v1VsV2Comparison": {
+    "v1": {
+      "algorithm": "v1",
+      "accuracyByK": {
+        "5": {
+          "k": 5,
+          "profilePrecision": 0.848,
+          "profileRecall": 0.017144,
+          "profileNdcg": 0.819625,
+          "profileEvaluatedUsers": 100,
+          "heldoutPrecision": 0.13,
+          "heldoutRecall": 0.054492,
+          "heldoutNdcg": 0.103531,
+          "heldoutEvaluatedUsers": 100
+        },
+        "10": {
+          "k": 10,
+          "profilePrecision": 0.857,
+          "profileRecall": 0.034679,
+          "profileNdcg": 0.823205,
+          "profileEvaluatedUsers": 100,
+          "heldoutPrecision": 0.11,
+          "heldoutRecall": 0.092832,
+          "heldoutNdcg": 0.111547,
+          "heldoutEvaluatedUsers": 100
+        },
+        "20": {
+          "k": 20,
+          "profilePrecision": 0.86,
+          "profileRecall": 0.06959,
+          "profileNdcg": 0.829383,
+          "profileEvaluatedUsers": 100,
+          "heldoutPrecision": 0.0945,
+          "heldoutRecall": 0.166262,
+          "heldoutNdcg": 0.136799,
+          "heldoutEvaluatedUsers": 100
+        }
+      },
+      "diversityByK": {
+        "5": {
+          "k": 5,
+          "catalogCoverage": 0.116201,
+          "authorCoverage": 0.552083,
+          "globalSeasonCoverage": 1,
+          "meanPerUserSeasonCoverage": 0.335,
+          "meanUniqueAuthors": 4.29,
+          "meanMaxAuthorShare": 0.31,
+          "meanSeasonEntropyBits": 0.257947,
+          "crossSeasonExplorationRatio": 0,
+          "highHeatLowMatchIntrusionRate": 0.094,
+          "viralArchetypeIntrusionRate": 0.094,
+          "exposureGini": 0.942266,
+          "recommendedMeanHeat": 0.499388,
+          "catalogMeanHeat": 0.284669,
+          "observedRepeatRate": 0.178
+        },
+        "10": {
+          "k": 10,
+          "catalogCoverage": 0.205587,
+          "authorCoverage": 0.75,
+          "globalSeasonCoverage": 1,
+          "meanPerUserSeasonCoverage": 0.3675,
+          "meanUniqueAuthors": 7.85,
+          "meanMaxAuthorShare": 0.227,
+          "meanSeasonEntropyBits": 0.279836,
+          "crossSeasonExplorationRatio": 0,
+          "highHeatLowMatchIntrusionRate": 0.091,
+          "viralArchetypeIntrusionRate": 0.091,
+          "exposureGini": 0.896766,
+          "recommendedMeanHeat": 0.462953,
+          "catalogMeanHeat": 0.284669,
+          "observedRepeatRate": 0.187
+        },
+        "20": {
+          "k": 20,
+          "catalogCoverage": 0.351955,
+          "authorCoverage": 0.947917,
+          "globalSeasonCoverage": 1,
+          "meanPerUserSeasonCoverage": 0.48,
+          "meanUniqueAuthors": 14.8,
+          "meanMaxAuthorShare": 0.1485,
+          "meanSeasonEntropyBits": 0.384029,
+          "crossSeasonExplorationRatio": 0.003289,
+          "highHeatLowMatchIntrusionRate": 0.0965,
+          "viralArchetypeIntrusionRate": 0.096,
+          "exposureGini": 0.819217,
+          "recommendedMeanHeat": 0.423156,
+          "catalogMeanHeat": 0.284669,
+          "observedRepeatRate": 0.203
+        }
+      }
+    },
+    "v2": {
+      "algorithm": "v2",
+      "accuracyByK": {
+        "5": {
+          "k": 5,
+          "profilePrecision": 0.858,
+          "profileRecall": 0.017359,
+          "profileNdcg": 0.833418,
+          "profileEvaluatedUsers": 100,
+          "heldoutPrecision": 0.116,
+          "heldoutRecall": 0.049382,
+          "heldoutNdcg": 0.098779,
+          "heldoutEvaluatedUsers": 100
+        },
+        "10": {
+          "k": 10,
+          "profilePrecision": 0.865,
+          "profileRecall": 0.034989,
+          "profileNdcg": 0.838674,
+          "profileEvaluatedUsers": 100,
+          "heldoutPrecision": 0.108,
+          "heldoutRecall": 0.097805,
+          "heldoutNdcg": 0.110511,
+          "heldoutEvaluatedUsers": 100
+        },
+        "20": {
+          "k": 20,
+          "profilePrecision": 0.8765,
+          "profileRecall": 0.070938,
+          "profileNdcg": 0.846359,
+          "profileEvaluatedUsers": 100,
+          "heldoutPrecision": 0.08,
+          "heldoutRecall": 0.143618,
+          "heldoutNdcg": 0.121433,
+          "heldoutEvaluatedUsers": 100
+        }
+      },
+      "diversityByK": {
+        "5": {
+          "k": 5,
+          "catalogCoverage": 0.10838,
+          "authorCoverage": 0.583333,
+          "globalSeasonCoverage": 1,
+          "meanPerUserSeasonCoverage": 0.35,
+          "meanUniqueAuthors": 4.84,
+          "meanMaxAuthorShare": 0.228,
+          "meanSeasonEntropyBits": 0.279605,
+          "crossSeasonExplorationRatio": 0.021053,
+          "highHeatLowMatchIntrusionRate": 0.094,
+          "viralArchetypeIntrusionRate": 0.094,
+          "exposureGini": 0.946324,
+          "recommendedMeanHeat": 0.475132,
+          "catalogMeanHeat": 0.284669,
+          "observedRepeatRate": 0.178
+        },
+        "10": {
+          "k": 10,
+          "catalogCoverage": 0.193296,
+          "authorCoverage": 0.822917,
+          "globalSeasonCoverage": 1,
+          "meanPerUserSeasonCoverage": 0.4125,
+          "meanUniqueAuthors": 9.47,
+          "meanMaxAuthorShare": 0.124,
+          "meanSeasonEntropyBits": 0.338072,
+          "crossSeasonExplorationRatio": 0.010526,
+          "highHeatLowMatchIntrusionRate": 0.094,
+          "viralArchetypeIntrusionRate": 0.094,
+          "exposureGini": 0.904907,
+          "recommendedMeanHeat": 0.434483,
+          "catalogMeanHeat": 0.284669,
+          "observedRepeatRate": 0.192
+        },
+        "20": {
+          "k": 20,
+          "catalogCoverage": 0.341899,
+          "authorCoverage": 0.96875,
+          "globalSeasonCoverage": 1,
+          "meanPerUserSeasonCoverage": 0.4925,
+          "meanUniqueAuthors": 18.56,
+          "meanMaxAuthorShare": 0.07,
+          "meanSeasonEntropyBits": 0.394401,
+          "crossSeasonExplorationRatio": 0.010526,
+          "highHeatLowMatchIntrusionRate": 0.0945,
+          "viralArchetypeIntrusionRate": 0.086,
+          "exposureGini": 0.826723,
+          "recommendedMeanHeat": 0.400112,
+          "catalogMeanHeat": 0.284669,
+          "observedRepeatRate": 0.211
+        }
+      }
+    },
+    "deltasAt10": {
+      "profilePrecision": 0.008,
+      "profileRecall": 0.00031,
+      "profileNdcg": 0.015469,
+      "heldoutPrecision": -0.002,
+      "heldoutRecall": 0.004973,
+      "heldoutNdcg": -0.001036,
+      "catalogCoverage": -0.012291,
+      "authorCoverage": 0.072917,
+      "meanUniqueAuthors": 1.62,
+      "meanMaxAuthorShare": -0.103,
+      "meanSeasonEntropyBits": 0.058236,
+      "crossSeasonExplorationRatio": 0.010526,
+      "highHeatLowMatchIntrusionRate": 0.003,
+      "exposureGini": 0.008141,
+      "observedRepeatRate": 0.005
+    }
+  },
+  "cohortBreakdownAt10": [
+    {
+      "cohort": "full_profile",
+      "userCount": 60,
+      "algorithm": "v1",
+      "profilePrecisionAt10": 1,
+      "profileRecallAt10": 0.040371,
+      "profileNdcgAt10": 0.996337,
+      "heldoutRecallAt10": 0.115233,
+      "heldoutNdcgAt10": 0.130376,
+      "meanUniqueAuthorsAt10": 8.85,
+      "highHeatLowMatchRateAt10": 0,
+      "observedRepeatRateAt10": 0.241667,
+      "meanPreferenceBreakdownTop10": 0.989583,
+      "meanSeasonBreakdownTop10": 0.971595
+    },
+    {
+      "cohort": "full_profile",
+      "userCount": 60,
+      "algorithm": "v2",
+      "profilePrecisionAt10": 1,
+      "profileRecallAt10": 0.040371,
+      "profileNdcgAt10": 0.999253,
+      "heldoutRecallAt10": 0.106299,
+      "heldoutNdcgAt10": 0.126568,
+      "meanUniqueAuthorsAt10": 10,
+      "highHeatLowMatchRateAt10": 0,
+      "observedRepeatRateAt10": 0.241667,
+      "meanPreferenceBreakdownTop10": 0.995417,
+      "meanSeasonBreakdownTop10": 0.971128
+    },
+    {
+      "cohort": "cold_start",
+      "userCount": 10,
+      "algorithm": "v1",
+      "profilePrecisionAt10": 0.13,
+      "profileRecallAt10": 0.005069,
+      "profileNdcgAt10": 0.090402,
+      "heldoutRecallAt10": 0,
+      "heldoutNdcgAt10": 0.009664,
+      "meanUniqueAuthorsAt10": 4,
+      "highHeatLowMatchRateAt10": 0.62,
+      "observedRepeatRateAt10": 0,
+      "meanPreferenceBreakdownTop10": 0,
+      "meanSeasonBreakdownTop10": 0
+    },
+    {
+      "cohort": "cold_start",
+      "userCount": 10,
+      "algorithm": "v2",
+      "profilePrecisionAt10": 0.12,
+      "profileRecallAt10": 0.004622,
+      "profileNdcgAt10": 0.089162,
+      "heldoutRecallAt10": 0.083333,
+      "heldoutNdcgAt10": 0.032073,
+      "meanUniqueAuthorsAt10": 7,
+      "highHeatLowMatchRateAt10": 0.65,
+      "observedRepeatRateAt10": 0,
+      "meanPreferenceBreakdownTop10": 0,
+      "meanSeasonBreakdownTop10": 0
+    },
+    {
+      "cohort": "diag_only",
+      "userCount": 8,
+      "algorithm": "v1",
+      "profilePrecisionAt10": 0.725,
+      "profileRecallAt10": 0.030319,
+      "profileNdcgAt10": 0.431396,
+      "heldoutRecallAt10": 0.125794,
+      "heldoutNdcgAt10": 0.144284,
+      "meanUniqueAuthorsAt10": 4.25,
+      "highHeatLowMatchRateAt10": 0,
+      "observedRepeatRateAt10": 0.1125,
+      "meanPreferenceBreakdownTop10": 0,
+      "meanSeasonBreakdownTop10": 0.879456
+    },
+    {
+      "cohort": "diag_only",
+      "userCount": 8,
+      "algorithm": "v2",
+      "profilePrecisionAt10": 0.7625,
+      "profileRecallAt10": 0.031565,
+      "profileNdcgAt10": 0.522002,
+      "heldoutRecallAt10": 0.107937,
+      "heldoutNdcgAt10": 0.107931,
+      "meanUniqueAuthorsAt10": 8.25,
+      "highHeatLowMatchRateAt10": 0.0875,
+      "observedRepeatRateAt10": 0.125,
+      "meanPreferenceBreakdownTop10": 0,
+      "meanSeasonBreakdownTop10": 0.884138
+    },
+    {
+      "cohort": "pref_only",
+      "userCount": 8,
+      "algorithm": "v1",
+      "profilePrecisionAt10": 0.875,
+      "profileRecallAt10": 0.037526,
+      "profileNdcgAt10": 0.89464,
+      "heldoutRecallAt10": 0.072971,
+      "heldoutNdcgAt10": 0.136818,
+      "meanUniqueAuthorsAt10": 8.75,
+      "highHeatLowMatchRateAt10": 0.125,
+      "observedRepeatRateAt10": 0.1375,
+      "meanPreferenceBreakdownTop10": 0.925,
+      "meanSeasonBreakdownTop10": 0
+    },
+    {
+      "cohort": "pref_only",
+      "userCount": 8,
+      "algorithm": "v2",
+      "profilePrecisionAt10": 0.9375,
+      "profileRecallAt10": 0.040031,
+      "profileNdcgAt10": 0.944699,
+      "heldoutRecallAt10": 0.081899,
+      "heldoutNdcgAt10": 0.151218,
+      "meanUniqueAuthorsAt10": 9.875,
+      "highHeatLowMatchRateAt10": 0.05,
+      "observedRepeatRateAt10": 0.15,
+      "meanPreferenceBreakdownTop10": 0.971875,
+      "meanSeasonBreakdownTop10": 0
+    },
+    {
+      "cohort": "low_conf_diag",
+      "userCount": 6,
+      "algorithm": "v1",
+      "profilePrecisionAt10": 0.6,
+      "profileRecallAt10": 0.025229,
+      "profileNdcgAt10": 0.504673,
+      "heldoutRecallAt10": 0.061752,
+      "heldoutNdcgAt10": 0.079431,
+      "meanUniqueAuthorsAt10": 6.3333,
+      "highHeatLowMatchRateAt10": 0.316667,
+      "observedRepeatRateAt10": 0.066667,
+      "meanPreferenceBreakdownTop10": 0.441667,
+      "meanSeasonBreakdownTop10": 0.44391
+    },
+    {
+      "cohort": "low_conf_diag",
+      "userCount": 6,
+      "algorithm": "v2",
+      "profilePrecisionAt10": 0.616667,
+      "profileRecallAt10": 0.026137,
+      "profileNdcgAt10": 0.547827,
+      "heldoutRecallAt10": 0.090324,
+      "heldoutNdcgAt10": 0.082319,
+      "meanUniqueAuthorsAt10": 8.6667,
+      "highHeatLowMatchRateAt10": 0.3,
+      "observedRepeatRateAt10": 0.1,
+      "meanPreferenceBreakdownTop10": 0.466667,
+      "meanSeasonBreakdownTop10": 0.45128
+    },
+    {
+      "cohort": "cn_color_pref",
+      "userCount": 4,
+      "algorithm": "v1",
+      "profilePrecisionAt10": 1,
+      "profileRecallAt10": 0.041838,
+      "profileNdcgAt10": 1,
+      "heldoutRecallAt10": 0.020833,
+      "heldoutNdcgAt10": 0.043108,
+      "meanUniqueAuthorsAt10": 8.75,
+      "highHeatLowMatchRateAt10": 0,
+      "observedRepeatRateAt10": 0.225,
+      "meanPreferenceBreakdownTop10": 0.93125,
+      "meanSeasonBreakdownTop10": 0.971463
+    },
+    {
+      "cohort": "cn_color_pref",
+      "userCount": 4,
+      "algorithm": "v2",
+      "profilePrecisionAt10": 1,
+      "profileRecallAt10": 0.041838,
+      "profileNdcgAt10": 1,
+      "heldoutRecallAt10": 0.020833,
+      "heldoutNdcgAt10": 0.055644,
+      "meanUniqueAuthorsAt10": 10,
+      "highHeatLowMatchRateAt10": 0,
+      "observedRepeatRateAt10": 0.25,
+      "meanPreferenceBreakdownTop10": 0.93125,
+      "meanSeasonBreakdownTop10": 0.97056
+    },
+    {
+      "cohort": "high_active",
+      "userCount": 4,
+      "algorithm": "v1",
+      "profilePrecisionAt10": 1,
+      "profileRecallAt10": 0.033363,
+      "profileNdcgAt10": 1,
+      "heldoutRecallAt10": 0.081319,
+      "heldoutNdcgAt10": 0.084424,
+      "meanUniqueAuthorsAt10": 9.25,
+      "highHeatLowMatchRateAt10": 0,
+      "observedRepeatRateAt10": 0.225,
+      "meanPreferenceBreakdownTop10": 1,
+      "meanSeasonBreakdownTop10": 0.975285
+    },
+    {
+      "cohort": "high_active",
+      "userCount": 4,
+      "algorithm": "v2",
+      "profilePrecisionAt10": 1,
+      "profileRecallAt10": 0.033363,
+      "profileNdcgAt10": 1,
+      "heldoutRecallAt10": 0.106319,
+      "heldoutNdcgAt10": 0.086661,
+      "meanUniqueAuthorsAt10": 10,
+      "highHeatLowMatchRateAt10": 0,
+      "observedRepeatRateAt10": 0.225,
+      "meanPreferenceBreakdownTop10": 1,
+      "meanSeasonBreakdownTop10": 0.977458
+    },
+    {
+      "cohort": "guest",
+      "userCount": 1,
+      "algorithm": "v1",
+      "profilePrecisionAt10": 0,
+      "profileRecallAt10": 0,
+      "profileNdcgAt10": 0,
+      "heldoutRecallAt10": 0,
+      "heldoutNdcgAt10": 0,
+      "meanUniqueAuthorsAt10": 4,
+      "highHeatLowMatchRateAt10": 1,
+      "observedRepeatRateAt10": 0,
+      "meanPreferenceBreakdownTop10": 0,
+      "meanSeasonBreakdownTop10": 0
+    },
+    {
+      "cohort": "guest",
+      "userCount": 1,
+      "algorithm": "v2",
+      "profilePrecisionAt10": 0,
+      "profileRecallAt10": 0,
+      "profileNdcgAt10": 0,
+      "heldoutRecallAt10": 0,
+      "heldoutNdcgAt10": 0,
+      "meanUniqueAuthorsAt10": 7,
+      "highHeatLowMatchRateAt10": 1,
+      "observedRepeatRateAt10": 0,
+      "meanPreferenceBreakdownTop10": 0,
+      "meanSeasonBreakdownTop10": 0
+    }
+  ],
+  "feedComparisonAt10": [
+    {
+      "feed": "recommended",
+      "algorithm": "v1",
+      "profilePrecisionAt10": 0.857,
+      "profileRecallAt10": 0.034679,
+      "profileNdcgAt10": 0.823205,
+      "heldoutRecallAt10": 0.092832,
+      "heldoutNdcgAt10": 0.111547,
+      "meanUniqueAuthorsAt10": 7.85,
+      "exposureGiniAt10": 0.896766,
+      "highHeatLowMatchRateAt10": 0.091,
+      "observedRepeatRateAt10": 0.187,
+      "nonEmptyUsers": 100
+    },
+    {
+      "feed": "recommended",
+      "algorithm": "v2",
+      "profilePrecisionAt10": 0.865,
+      "profileRecallAt10": 0.034989,
+      "profileNdcgAt10": 0.838674,
+      "heldoutRecallAt10": 0.097805,
+      "heldoutNdcgAt10": 0.110511,
+      "meanUniqueAuthorsAt10": 9.47,
+      "exposureGiniAt10": 0.904907,
+      "highHeatLowMatchRateAt10": 0.094,
+      "observedRepeatRateAt10": 0.192,
+      "nonEmptyUsers": 100
+    },
+    {
+      "feed": "same_season",
+      "algorithm": "n/a",
+      "profilePrecisionAt10": 0.896053,
+      "profileRecallAt10": 0.035886,
+      "profileNdcgAt10": 0.718652,
+      "heldoutRecallAt10": 0.142967,
+      "heldoutNdcgAt10": 0.160432,
+      "meanUniqueAuthorsAt10": 8.2632,
+      "exposureGiniAt10": 0.96137,
+      "highHeatLowMatchRateAt10": 0,
+      "observedRepeatRateAt10": 0.003947,
+      "nonEmptyUsers": 76
+    },
+    {
+      "feed": "hot",
+      "algorithm": "n/a",
+      "profilePrecisionAt10": 0.155,
+      "profileRecallAt10": 0.005492,
+      "profileNdcgAt10": 0.093689,
+      "heldoutRecallAt10": 0.059304,
+      "heldoutNdcgAt10": 0.072509,
+      "meanUniqueAuthorsAt10": 4,
+      "exposureGiniAt10": 0.988825,
+      "highHeatLowMatchRateAt10": 0.663,
+      "observedRepeatRateAt10": 0.01,
+      "nonEmptyUsers": 100
+    },
+    {
+      "feed": "latest",
+      "algorithm": "n/a",
+      "profilePrecisionAt10": 0.318,
+      "profileRecallAt10": 0.012469,
+      "profileNdcgAt10": 0.225473,
+      "heldoutRecallAt10": 0.053233,
+      "heldoutNdcgAt10": 0.047312,
+      "meanUniqueAuthorsAt10": 7.99,
+      "exposureGiniAt10": 0.988825,
+      "highHeatLowMatchRateAt10": 0.197,
+      "observedRepeatRateAt10": 0,
+      "nonEmptyUsers": 100
+    },
+    {
+      "feed": "following",
+      "algorithm": "n/a",
+      "profilePrecisionAt10": 0.315556,
+      "profileRecallAt10": 0.012213,
+      "profileNdcgAt10": 0.248304,
+      "heldoutRecallAt10": 0.064562,
+      "heldoutNdcgAt10": 0.079488,
+      "meanUniqueAuthorsAt10": 4.3778,
+      "exposureGiniAt10": 0.814883,
+      "highHeatLowMatchRateAt10": 0.161111,
+      "observedRepeatRateAt10": 0.088889,
+      "nonEmptyUsers": 90
+    }
+  ],
+  "diagnosticChecks": {
+    "cnColorPrefVsFullProfileAt10": {
+      "cnColorPrefMeanPrefScore": 0.93125,
+      "fullProfileMeanPrefScore": 0.995417,
+      "cnColorPrefUsers": 4,
+      "cnOnlyColorProbePrefMatch": 0,
+      "hexOnlyColorProbePrefMatch": 1
+    },
+    "lowConfResidualPaletteCheck": {
+      "withResidualPaletteMeanSeasonScore": 0.90256,
+      "withoutResidualPaletteMeanSeasonScore": 0
+    },
+    "personalHistoryInvarianceCheck": {
+      "sampleUserUid": "user-097",
+      "identicalOrderWithVsWithoutPersonalHistory": true,
+      "maxScoreDelta": 0
+    },
+    "dirtyDataCheck": {
+      "dirtyPostCount": 10,
+      "nanOrInfiniteCount": 0,
+      "outOfRangeScoreCount": 0
+    }
+  },
+  "permissionSecurityAudit": {
+    "checkedViewerCount": 101,
+    "checkedFeedCalls": 504,
+    "unauthorizedNonPublicCount": 0,
+    "unauthorizedBlockedPeerCount": 0,
+    "unauthorizedExposureCount": 0,
+    "guestFollowingUnauthorizedRejected401": true
+  },
+  "latencyBenchmarkMs": {
+    "rankAndFilterPostsV1": {
+      "samples": 100,
+      "meanMs": 7.0691,
+      "p50Ms": 6.373,
+      "p95Ms": 11.0988,
+      "p99Ms": 14.4941,
+      "minMs": 1.3227,
+      "maxMs": 76.5083
+    },
+    "rankAndFilterPostsV2": {
+      "samples": 100,
+      "meanMs": 6.7546,
+      "p50Ms": 6.9846,
+      "p95Ms": 10.5026,
+      "p99Ms": 12.1894,
+      "minMs": 1.6128,
+      "maxMs": 12.4928
+    },
+    "serviceListFeedV1Limit20": {
+      "samples": 100,
+      "meanMs": 10.6679,
+      "p50Ms": 10.2136,
+      "p95Ms": 15.5785,
+      "p99Ms": 17.9225,
+      "minMs": 4.4428,
+      "maxMs": 18.6664
+    },
+    "serviceListFeedV2Limit20": {
+      "samples": 100,
+      "meanMs": 11.6265,
+      "p50Ms": 11.6689,
+      "p95Ms": 16.8865,
+      "p99Ms": 20.8479,
+      "minMs": 4.3361,
+      "maxMs": 24.4314
+    }
+  },
+  "notApplicableMetrics": [
+    {
+      "metric": "真实线上 CTR / 曝光点击率",
+      "reason": "当前项目无真实线上曝光与点击埋点日志，离线交互为固定种子仿真生成。"
+    },
+    {
+      "metric": "真实页面停留时长与跳出率",
+      "reason": "离线数据结构仅记录离散互动事件，未采集真实客户端阅读时长与滑动深度。"
+    },
+    {
+      "metric": "真实复刻转化率（浏览 -> 灵感采纳 -> AI 生成完成）",
+      "reason": "跨成员 A/B/C 全链路真实闭环尚未在生产大规模运行，无法统计真实转化漏斗。"
+    },
+    {
+      "metric": "基于协同过滤的跨群体隐式兴趣发现率（Serendipity）",
+      "reason": "现行 V1/V2 均未引入协同过滤或历史行为矩阵分解，离线标签亦非真实多用户长周期共现日志。"
+    }
+  ]
+}

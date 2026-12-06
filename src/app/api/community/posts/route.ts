@@ -1,78 +1,54 @@
 import { NextResponse } from "next/server";
-import { verifyAuth } from "@/lib/auth-server";
-import { createCommunityPost, listCommunityPosts } from "@/lib/server/community";
-import { getCommunityUserName } from "@/lib/community-types";
+import { parseFeedQuery } from "@/lib/member-c/validation";
+import { MemberCError } from "@/lib/server/member-c/errors";
+import { handleMemberCApiError, parseJsonBody } from "@/lib/server/member-c/http";
+import {
+  getMemberCService,
+  getOptionalMemberCRegularUser,
+  requireMemberCUser,
+} from "@/lib/server/member-c/runtime";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-}
-
-function asString(value: unknown) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function asStringList(value: unknown) {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean)
-    : [];
-}
-
-export async function GET() {
-  const user = await verifyAuth();
-  if (!user) {
-    return NextResponse.json({ success: false, error: "UNAUTHORIZED" }, { status: 401 });
-  }
-
+export async function GET(request: Request) {
   try {
-    const posts = await listCommunityPosts();
-    return NextResponse.json({ success: true, posts });
-  } catch (error) {
-    console.error("[api/community/posts] list failed", {
-      message: error instanceof Error ? error.message : String(error),
+    const viewer = await getOptionalMemberCRegularUser();
+    const url = new URL(request.url);
+    const parsed = parseFeedQuery(url.searchParams);
+    if (!parsed.ok) {
+      throw new MemberCError(400, parsed.error, "信息流查询或筛选参数不合法。");
+    }
+
+    const result = await getMemberCService().listCommunityFeed(viewer, parsed.query);
+    return NextResponse.json({
+      success: true,
+      posts: result.posts,
+      total: result.total,
+      nextCursor: result.nextCursor,
+      viewerSeason: result.viewerSeason,
+      feedNotice: result.feedNotice,
     });
-    return NextResponse.json({ success: false, error: "LOAD_FAILED" }, { status: 500 });
+  } catch (error) {
+    return handleMemberCApiError("api/community/posts", error);
   }
 }
 
 export async function POST(request: Request) {
-  const user = await verifyAuth();
-  if (!user) {
-    return NextResponse.json({ success: false, error: "UNAUTHORIZED" }, { status: 401 });
-  }
-
-  let payload: unknown;
   try {
-    payload = await request.json();
-  } catch {
-    return NextResponse.json({ success: false, error: "INVALID_JSON" }, { status: 400 });
-  }
-
-  const body = asRecord(payload);
-  const content = asString(body.content);
-  if (!content) {
-    return NextResponse.json({ success: false, error: "CONTENT_REQUIRED" }, { status: 400 });
-  }
-
-  const email = user.email ?? asString(body.userEmail);
-  const userName = asString(body.userName) || getCommunityUserName(email);
-
-  try {
-    const id = await createCommunityPost({
-      uid: user.uid,
-      userEmail: email,
-      userName,
-      content,
-      ...(asString(body.seasonType) ? { seasonType: asString(body.seasonType) } : {}),
-      tags: asStringList(body.tags),
-    });
-    return NextResponse.json({ success: true, id });
+    const actor = await requireMemberCUser();
+    const body = await parseJsonBody(request);
+    const result = await getMemberCService().submitPost(actor, body);
+    return NextResponse.json(
+      {
+        success: true,
+        id: result.post.id,
+        post: result.post,
+        deduplicated: result.deduplicated,
+      },
+      { status: result.deduplicated ? 200 : 201 },
+    );
   } catch (error) {
-    console.error("[api/community/posts] create failed", {
-      userId: user.uid,
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return NextResponse.json({ success: false, error: "CREATE_FAILED" }, { status: 500 });
+    return handleMemberCApiError("api/community/posts", error);
   }
 }

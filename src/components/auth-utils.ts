@@ -23,11 +23,14 @@ export async function resolveNextPath(defaultPath: string) {
   }
 
   try {
-    const response = await fetch("/api/user-profile", {
+    const response = await fetch("/api/me", {
       headers: { Authorization: `Bearer ${token}` },
     });
-    const payload = (await response.json()) as { success?: boolean; onboardingCompleted?: boolean };
-    if (payload.success && !payload.onboardingCompleted) {
+    const payload = (await response.json()) as {
+      success?: boolean;
+      user?: { onboardingCompleted?: boolean; personaSkipped?: boolean };
+    };
+    if (payload.success && payload.user && !payload.user.onboardingCompleted && !payload.user.personaSkipped) {
       return "/onboarding/style-profile";
     }
   } catch {
