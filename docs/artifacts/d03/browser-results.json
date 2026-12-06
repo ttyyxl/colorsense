@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-06",
+  "mode": "interactive browser verification, actual Next.js /studio with existing login",
+  "viewports": [{"width":1440,"height":1100},{"width":390,"height":844}],
+  "results": {
+    "desktopDrag": {"beforeX":400,"afterX":562,"undoX":400},
+    "buttonScale": {"before":1,"after":1.1},
+    "cornerScale": {"before":1,"after":1.2123076923076923},
+    "mobileViewportDrag": {"beforeX":400,"afterX":509.7560930223711},
+    "mobileOverflow": {"innerWidth":390,"documentScrollWidth":375},
+    "lockUnlock": "passed: editing controls disabled then enabled",
+    "removeUndo": "passed: item restored",
+    "layerToBottom": "passed",
+    "localBackground": "passed: file chooser, blob URL and decoded image",
+    "backgroundUndoRedo": "passed: image removed and decoded image restored",
+    "corruptImage": "passed: error fallback to solid color; undo restored image",
+    "resetAndUndo": "passed: empty default canvas then composition and background restored",
+    "unsavedLinkConfirmation": "passed: confirm shown, dismiss retained studio",
+    "browserErrorLogs": [],
+    "viewportRestored": true
+  },
+  "limits": ["mobile viewport uses pointer drag; physical touch hardware not tested", "beforeunload prompt and browser history behavior depend on browser", "Object URL cleanup covered by unit lifecycle test and hook cleanup review, not browser instrumentation"]
+}

@@ -3,10 +3,12 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { PenLine } from "lucide-react";
 import { FooterGradient } from "@/components/home/FooterGradient";
 import { Navbar } from "@/components/Navbar";
 import { useAuth } from "@/lib/useAuth";
 import { fetchCommunityFeed, setPostLike } from "@/lib/client/member-c";
+import { buildCreateHref } from "@/lib/create-workbench";
 import { CommunityMediaImage } from "@/components/community/CommunityMediaImage";
 import {
   COLOR_OPTIONS,
@@ -223,12 +225,20 @@ function CommunityFeedContent() {
               )}
             </div>
 
-            <Link
-              href="/community/publish"
-              className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-[#578af4] px-4 text-xs font-semibold text-white shadow-[0_14px_30px_rgba(87,138,244,0.24)] transition hover:bg-[#181698] sm:text-sm"
-            >
-              + 发布作品
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                href={buildCreateHref({ source: "community", mode: "manual" })}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#81bfe9]/34 bg-white/75 px-4 text-xs font-semibold text-[#181698] transition hover:bg-white sm:text-sm"
+              >
+                <PenLine className="h-3.5 w-3.5" />去创作
+              </Link>
+              <Link
+                href="/community/publish"
+                className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-[#578af4] px-4 text-xs font-semibold text-white shadow-[0_14px_30px_rgba(87,138,244,0.24)] transition hover:bg-[#181698] sm:text-sm"
+              >
+                + 发布作品
+              </Link>
+            </div>
           </div>
 
           {/* Search + Filter Toggle */}

@@ -1,0 +1,25 @@
+.toolbar button, .tools button {
+  transition: background-color 150ms, box-shadow 150ms, transform 150ms;
+}
+.toolbar button:focus-visible, .tools button:focus-visible, .tools input:focus-visible, .tools summary:focus-visible {
+  outline: 2px solid #7897b7;
+  outline-offset: 3px;
+}
+.toolbar button:not(:disabled):hover, .tools button:not(:disabled):hover { background-color: #e7eef5; }
+.toolbar button:not(:disabled):active, .tools button:not(:disabled):active { transform: translateY(1px); }
+.toolbar button:disabled, .tools button:disabled { cursor: not-allowed; opacity: .35; }
+.toolbar button { white-space: nowrap; align-items: center; justify-content: center; gap: .4rem; min-height: 40px; border-radius: 12px; }
+
+.workspace { min-width: 0; color: var(--color-primary-deep); }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.canvasWell { min-width: 0; padding: 12px; border-radius: 22px; border: 1px solid var(--glass-border); background: rgba(225, 240, 255, .5); }
+.canvas { position: relative; isolation: isolate; width: 100%; max-width: 620px; margin: 0 auto; overflow: hidden; border-radius: 14px; box-shadow: 0 10px 30px rgba(40, 87, 150, .07); }
+.tools { min-width: 0; color: var(--color-primary-deep); }
+.tools button, .toolbar button { border: 1px solid var(--glass-border); background-color: rgba(255,255,255,.85); color: var(--color-primary-deep); min-height: 40px; border-radius: 10px; }
+.tools button:not(:disabled):hover, .toolbar button:not(:disabled):hover { border-color: var(--color-primary); background-color: #e8f3ff; }
+.tools button:focus-visible, .toolbar button:focus-visible, .tools input:focus-visible, .tools summary:focus-visible { outline-color: var(--color-primary); }
+.tools input[type="range"] { accent-color: var(--color-primary); }
+@media (min-width: 1024px) { .layout { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; } }
+@media (min-width: 1280px) { .layout { grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; } }
+
+.panelHeading { padding: 12px 0; }

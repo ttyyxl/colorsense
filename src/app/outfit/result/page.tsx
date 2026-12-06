@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Palette, RefreshCw, Shirt, Sparkles } from "lucide-react";
+import { ArrowLeft, Palette, PenLine, RefreshCw, Shirt, Sparkles } from "lucide-react";
+import { buildCreateHref } from "@/lib/create-workbench";
 import html2canvas from "html2canvas-pro";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Navbar } from "@/components/Navbar";
@@ -361,6 +362,7 @@ function OutfitResultContent() {
   const lookCount = result.looks.length;
   // 切换记录/重新生成后方案数可能变化，夹紧当前选中下标
   const safeLookIndex = Math.min(activeLook, Math.max(lookCount - 1, 0));
+  const createOutfitId = stored?.outfitId || stored?.resultId || "";
   const look: OutfitLookResult = result.looks[safeLookIndex] ?? EMPTY_RESULT.looks[0];
   const hasResult = Boolean(stored && lookCount > 0 && look.theme);
 
@@ -519,6 +521,17 @@ function OutfitResultContent() {
                   <RefreshCw className={`h-4 w-4 ${isRegenerating ? "animate-spin" : ""}`} aria-hidden="true" />
                   {isRegenerating ? "生成中..." : "重新生成"}
                 </button>
+                <Link
+                  href={buildCreateHref(
+                    createOutfitId
+                      ? { source: "outfit", mode: "manual", outfitId: createOutfitId, lookIndex: safeLookIndex }
+                      : { source: "outfit", mode: "manual" },
+                  )}
+                  className="inline-flex min-h-13 items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-white px-5 font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  <PenLine className="h-4 w-4" aria-hidden="true" />
+                  去创作
+                </Link>
                 <Link href="/history" className="inline-flex min-h-13 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-5 font-semibold text-slate-700 hover:bg-slate-50">
                   <Shirt className="h-4 w-4" aria-hidden="true" />
                   查看历史

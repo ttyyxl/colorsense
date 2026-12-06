@@ -127,6 +127,22 @@ create table if not exists cs_post_comments (
 create index if not exists cs_post_comments_post_created_idx
   on cs_post_comments (post_id, created_at asc);
 
+-- ------------------------------------------------------------
+-- 7. 创作工作台草稿（私人，不对外发布）
+-- ------------------------------------------------------------
+create table if not exists cs_creation_drafts (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     text not null,
+  title       text not null default '',
+  content     text not null default '',
+  mode        text not null default 'manual',
+  payload     jsonb not null default '{}'::jsonb,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists cs_creation_drafts_user_updated_idx
+  on cs_creation_drafts (user_id, updated_at desc);
+
 -- ============================================================
 -- 权限：全部业务数据只允许服务端（API Key / service_role）访问。
 -- 前端一律通过 Next.js 的 /api/* 路由读写，不直连数据库。
@@ -137,6 +153,7 @@ alter table cs_outfit_records enable row level security;
 alter table cs_community_posts enable row level security;
 alter table cs_post_likes     enable row level security;
 alter table cs_post_comments  enable row level security;
+alter table cs_creation_drafts enable row level security;
 
 -- 显式放行 service_role（无论其是否具备 BYPASSRLS 都能访问）
 do $$
@@ -147,7 +164,8 @@ begin
     execute 'grant usage on schema public to service_role';
     foreach t in array array[
       'cs_diagnoses', 'cs_users', 'cs_outfit_records',
-      'cs_community_posts', 'cs_post_likes', 'cs_post_comments'
+      'cs_community_posts', 'cs_post_likes', 'cs_post_comments',
+      'cs_creation_drafts'
     ] loop
       execute format('grant all privileges on table %I to service_role', t);
       execute format(

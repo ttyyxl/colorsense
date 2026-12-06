@@ -1,0 +1,42 @@
+{
+  "method": "Installed Chrome headless CDP; isolated actual components with test-only navigation/auth UI stubs; real route login redirect checked separately",
+  "tests": [
+    {
+      "test": "Real /studio redirects unauthenticated browser to existing login",
+      "passed": true
+    },
+    {
+      "test": "Desktop top/bottom, instantaneous collage and wishlist badge",
+      "passed": true
+    },
+    {
+      "test": "Category replacement, source filter preservation and dress confirmation/cancellation",
+      "passed": true
+    },
+    {
+      "test": "Empty filtered category and missing image fallback",
+      "passed": true
+    },
+    {
+      "test": "Replaceable Provider handles empty dataset and rejected load",
+      "passed": true
+    },
+    {
+      "test": "390px mobile layout, touch carousel, preserved choices and mobile navigation",
+      "passed": true
+    },
+    {
+      "test": "Vertical touch scroll remains available alongside horizontal carousel",
+      "passed": true
+    },
+    {
+      "test": "Refresh has no persisted composition",
+      "passed": true
+    }
+  ],
+  "screenshots": [
+    "desktop.png",
+    "mobile.png",
+    "missing-image.png"
+  ]
+}

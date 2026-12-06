@@ -1,0 +1,167 @@
+{
+  "mock": true,
+  "data": [
+    {
+      "itemId": "mock-item-shirt-blue",
+      "ownerUserId": "mock-user-1",
+      "name": "海盐蓝衬衫",
+      "category": "top",
+      "resourceId": "mock-resource-shirt-blue",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-knit-sage",
+      "ownerUserId": "mock-user-1",
+      "name": "鼠尾草针织衫",
+      "category": "top",
+      "resourceId": "mock-resource-knit-sage",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-shirt-cream",
+      "ownerUserId": "mock-user-1",
+      "name": "奶油色衬衫",
+      "category": "top",
+      "resourceId": "mock-resource-shirt-cream",
+      "ownership": "wishlist",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-knit-rose",
+      "ownerUserId": "mock-user-1",
+      "name": "烟粉色针织衫",
+      "category": "top",
+      "resourceId": "mock-resource-knit-rose",
+      "ownership": "wishlist",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-shirt-navy",
+      "ownerUserId": "mock-user-1",
+      "name": "深海蓝衬衫",
+      "category": "top",
+      "resourceId": "mock-resource-shirt-navy",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-knit-oat",
+      "ownerUserId": "mock-user-1",
+      "name": "燕麦色针织衫",
+      "category": "top",
+      "resourceId": "mock-resource-knit-oat",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-trousers-charcoal",
+      "ownerUserId": "mock-user-1",
+      "name": "炭灰阔腿长裤",
+      "category": "bottom",
+      "resourceId": "mock-resource-trousers-charcoal",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-trousers-ivory",
+      "ownerUserId": "mock-user-1",
+      "name": "米白直筒长裤",
+      "category": "bottom",
+      "resourceId": "mock-resource-trousers-ivory",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-coat-sand",
+      "ownerUserId": "mock-user-1",
+      "name": "经典沙色外套",
+      "category": "outerwear",
+      "resourceId": "mock-resource-coat-sand",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-coat-grey",
+      "ownerUserId": "mock-user-1",
+      "name": "雾灰短外套",
+      "category": "outerwear",
+      "resourceId": "mock-resource-coat-grey",
+      "ownership": "wishlist",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-dress-green",
+      "ownerUserId": "mock-user-1",
+      "name": "墨绿系带连衣裙",
+      "category": "dress",
+      "resourceId": "mock-resource-dress-green",
+      "ownership": "wishlist",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-dress-apricot",
+      "ownerUserId": "mock-user-1",
+      "name": "暖杏色连衣裙",
+      "category": "dress",
+      "resourceId": "mock-resource-dress-apricot",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-loafers",
+      "ownerUserId": "mock-user-1",
+      "name": "焦糖色乐福鞋",
+      "category": "shoes",
+      "resourceId": "mock-resource-loafers",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-sneakers",
+      "ownerUserId": "mock-user-1",
+      "name": "米白休闲鞋",
+      "category": "shoes",
+      "resourceId": "mock-resource-sneakers",
+      "ownership": "wishlist",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-bag-brown",
+      "ownerUserId": "mock-user-1",
+      "name": "巧克力手提包",
+      "category": "bag",
+      "resourceId": "mock-resource-bag-brown",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-bag-butter",
+      "ownerUserId": "mock-user-1",
+      "name": "黄油色腋下包",
+      "category": "bag",
+      "resourceId": "mock-resource-bag-butter",
+      "ownership": "wishlist",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-scarf",
+      "ownerUserId": "mock-user-1",
+      "name": "蓝灰印花方巾",
+      "category": "accessories",
+      "resourceId": "mock-resource-scarf",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-missing-accessory",
+      "ownerUserId": "mock-user-1",
+      "name": "待补素材的配饰",
+      "category": "accessories",
+      "resourceId": null,
+      "ownership": "unknown",
+      "status": "active"
+    }
+  ]
+}

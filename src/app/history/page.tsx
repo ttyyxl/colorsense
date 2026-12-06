@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckSquare, Download, History, Loader2, Shirt, Trash2, X } from "lucide-react";
+import { CheckSquare, Download, History, Loader2, PenLine, Shirt, Sparkles, Trash2, X } from "lucide-react";
+import { buildCreateHref } from "@/lib/create-workbench";
 import html2canvas from "html2canvas-pro";
 import JSZip from "jszip";
 import type { ReactNode } from "react";
@@ -962,6 +964,15 @@ export default function HistoryPage() {
 
                       <div className="mt-5 flex flex-wrap gap-3" onClick={(event) => event.stopPropagation()}>
                         {!diagnosisBatchMode && (
+                          <Link
+                            href={buildCreateHref({ source: "history", mode: "ai", diagnosisId: diagnosis.id })}
+                            onClick={(event) => event.stopPropagation()}
+                            className="inline-flex items-center gap-2 glass-card rounded-[12px] border border-indigo-200 px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50"
+                          >
+                            <Sparkles className="h-4 w-4" aria-hidden="true" />AI 创作
+                          </Link>
+                        )}
+                        {!diagnosisBatchMode && (
                           <button
                             type="button"
                             onClick={(event) => {
@@ -1086,6 +1097,15 @@ export default function HistoryPage() {
                       </div>
 
                       <div className="mt-5 flex flex-wrap gap-3" onClick={(event) => event.stopPropagation()}>
+                        {!outfitBatchMode && (
+                          <Link
+                            href={buildCreateHref({ source: "history", mode: "manual", outfitId: record.id })}
+                            onClick={(event) => event.stopPropagation()}
+                            className="inline-flex items-center gap-2 glass-card rounded-[12px] border border-indigo-200 px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50"
+                          >
+                            <PenLine className="h-4 w-4" aria-hidden="true" />再创作
+                          </Link>
+                        )}
                         {!outfitBatchMode && (
                           <button
                             type="button"

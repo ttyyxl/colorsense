@@ -48,6 +48,12 @@ function readCache(diagnosisId: string): CachedImage | null {
   }
 }
 
+/** 供工作台保存草稿时读取当前已生成图卡的 URL（缓存失效时返回 null）。 */
+export function readCachedStyleImageUrl(diagnosisId: string | null | undefined): string | null {
+  if (!diagnosisId) return null;
+  return readCache(diagnosisId)?.url ?? null;
+}
+
 function writeCache(diagnosisId: string, colors: string[], url: string, usedReference: boolean) {
   try {
     const payload: CachedImage = { url, colors, usedReference, savedAt: Date.now() };
