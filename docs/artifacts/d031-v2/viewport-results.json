@@ -1,0 +1,58 @@
+[
+  {
+    "background": "rgb(223, 233, 223)",
+    "canvasHeight": 775,
+    "canvasWidth": 620,
+    "panelLeft": 1027.5999755859375,
+    "panelRight": 1347.5999755859375,
+    "panelWidth": 320,
+    "rotation": "10",
+    "scale": "1.1",
+    "scrollWidth": 1425,
+    "width": 1440,
+    "x": "400",
+    "y": "330"
+  },
+  {
+    "background": "rgb(223, 233, 223)",
+    "canvasHeight": 775,
+    "canvasWidth": 620,
+    "panelLeft": 820,
+    "panelRight": 1120,
+    "panelWidth": 300,
+    "rotation": "10",
+    "scale": "1.1",
+    "scrollWidth": 1165,
+    "width": 1180,
+    "x": "400",
+    "y": "330"
+  },
+  {
+    "background": "rgb(223, 233, 223)",
+    "canvasHeight": 775,
+    "canvasWidth": 620,
+    "panelLeft": 44.79999923706055,
+    "panelRight": 760.0000114440918,
+    "panelWidth": 715.2000122070312,
+    "rotation": "10",
+    "scale": "1.1",
+    "scrollWidth": 805,
+    "width": 820,
+    "x": "400",
+    "y": "330"
+  },
+  {
+    "background": "rgb(223, 233, 223)",
+    "canvasHeight": 365,
+    "canvasWidth": 292,
+    "panelLeft": 28.80000114440918,
+    "panelRight": 346.4000072479248,
+    "panelWidth": 317.6000061035156,
+    "rotation": "10",
+    "scale": "1.1",
+    "scrollWidth": 375,
+    "width": 390,
+    "x": "400",
+    "y": "330"
+  }
+]

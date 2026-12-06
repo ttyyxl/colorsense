@@ -1,0 +1,72 @@
+{
+  "mock": true,
+  "note": "仅离线契约样例，非真实数据库或媒体持久化回执",
+  "data": {
+    "target": "B",
+    "readiness": "pending_integration",
+    "reason": "演示素材不可作为授权AI参考；封面和预览存储未接入",
+    "composition": {
+      "compositionId": "00000000-0000-4000-8000-000000000004",
+      "ownerUserId": "mock-user-1",
+      "name": "D04演示布局",
+      "canvas": {
+        "width": 1080,
+        "height": 1350,
+        "background": "#F4F8FE",
+        "canvasVersion": 1
+      },
+      "items": [
+        {
+          "itemId": "mock-item-top",
+          "category": "top",
+          "resourceId": null,
+          "x": 400,
+          "y": 330,
+          "width": 570,
+          "height": 590,
+          "scale": 1,
+          "rotation": -5,
+          "zIndex": 1,
+          "visible": true,
+          "locked": false,
+          "ownership": "owned"
+        },
+        {
+          "itemId": "mock-item-bottom",
+          "category": "bottom",
+          "resourceId": null,
+          "x": 420,
+          "y": 920,
+          "width": 440,
+          "height": 730,
+          "scale": 1,
+          "rotation": 3,
+          "zIndex": 2,
+          "visible": true,
+          "locked": false,
+          "ownership": "wishlist"
+        }
+      ],
+      "coverResourceId": null,
+      "previewResourceId": null,
+      "version": 1,
+      "status": "active",
+      "createdAt": "2026-12-06T00:00:00Z",
+      "updatedAt": "2026-12-06T00:00:00Z"
+    },
+    "assetAuthorization": [
+      {
+        "itemId": "mock-item-top",
+        "authorized": false,
+        "purpose": "ai_reference",
+        "reason": "demo_only"
+      },
+      {
+        "itemId": "mock-item-bottom",
+        "authorized": false,
+        "purpose": "ai_reference",
+        "reason": "demo_only"
+      }
+    ]
+  }
+}

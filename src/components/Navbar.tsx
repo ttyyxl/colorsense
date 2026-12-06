@@ -28,6 +28,7 @@ const navItems = [
   { href: "/create", label: "创作工作台" },
   { href: "/upload", label: "开始诊断" },
   { href: "/wardrobe", label: "我的衣橱" },
+  { href: "/studio", label: "搭配创作" },
   { href: "/history", label: "历史记录" },
   { href: "/me", label: "个人中心" },
 ];
@@ -203,6 +204,9 @@ export function Navbar() {
               管理后台
             </Link>
           )}
+          <Link href="/studio" className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-xl border border-[#81bfe9]/28 bg-white/46 px-3 text-xs font-semibold text-[#181698] shadow-sm">
+            搭配创作
+          </Link>
           <Link href="/community" className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-xl border border-[#81bfe9]/28 bg-white/46 px-3 text-xs font-semibold text-[#181698] shadow-sm">
             社区
           </Link>

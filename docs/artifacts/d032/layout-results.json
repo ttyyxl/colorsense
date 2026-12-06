@@ -1,0 +1,162 @@
+{
+  "counts": [
+    {
+      "cardTopPositions": [],
+      "count": 0,
+      "panelClientHeight": 337,
+      "panelHeight": 338.8999938964844,
+      "panelRight": 1347.5999755859375,
+      "panelScrollHeight": 337,
+      "scrollWidth": 1425,
+      "stripScrollWidth": 901,
+      "stripTop": 1365.5875244140625,
+      "stripWidth": 901,
+      "viewport": 1440,
+      "wardrobeTop": 1491.175048828125
+    },
+    {
+      "cardTopPositions": [
+        483.1875
+      ],
+      "count": 1,
+      "panelClientHeight": 708,
+      "panelHeight": 709.2750244140625,
+      "panelRight": 1347.5999755859375,
+      "panelScrollHeight": 708,
+      "scrollWidth": 1425,
+      "stripScrollWidth": 901,
+      "stripTop": 1365.5875244140625,
+      "stripWidth": 901,
+      "viewport": 1440,
+      "wardrobeTop": 1591.1875610351562
+    },
+    {
+      "cardTopPositions": [
+        383.1875,
+        383.1875,
+        383.1875,
+        383.1875
+      ],
+      "count": 4,
+      "panelClientHeight": 708,
+      "panelHeight": 709.2750244140625,
+      "panelRight": 1347.5999755859375,
+      "panelScrollHeight": 708,
+      "scrollWidth": 1425,
+      "stripScrollWidth": 901,
+      "stripTop": 1365.5875244140625,
+      "stripWidth": 901,
+      "viewport": 1440,
+      "wardrobeTop": 1591.1875610351562
+    },
+    {
+      "cardTopPositions": [
+        383.1875,
+        383.1875,
+        383.1875,
+        383.1875,
+        383.1875,
+        383.1875
+      ],
+      "count": 6,
+      "panelClientHeight": 708,
+      "panelHeight": 709.2750244140625,
+      "panelRight": 1347.5999755859375,
+      "panelScrollHeight": 708,
+      "scrollWidth": 1425,
+      "stripScrollWidth": 901,
+      "stripTop": 1365.5875244140625,
+      "stripWidth": 901,
+      "viewport": 1440,
+      "wardrobeTop": 1591.1875610351562
+    }
+  ],
+  "sizes": [
+    {
+      "cardTopPositions": [
+        535.9874877929688,
+        535.9874877929688,
+        535.9874877929688,
+        535.9874877929688,
+        535.9874877929688,
+        535.9874877929688
+      ],
+      "count": 6,
+      "panelClientHeight": 738,
+      "panelHeight": 740,
+      "panelRight": 1120,
+      "panelScrollHeight": 1095,
+      "scrollWidth": 1165,
+      "stripScrollWidth": 832,
+      "stripTop": 1365.5874633789062,
+      "stripWidth": 730,
+      "viewport": 1180,
+      "wardrobeTop": 1601.5874633789062
+    },
+    {
+      "cardTopPositions": [
+        586.3875122070312,
+        586.3875122070312,
+        586.3875122070312,
+        586.3875122070312,
+        586.3875122070312,
+        586.3875122070312
+      ],
+      "count": 6,
+      "panelClientHeight": 738,
+      "panelHeight": 740,
+      "panelRight": 1347.5999755859375,
+      "panelScrollHeight": 1095,
+      "scrollWidth": 1425,
+      "stripScrollWidth": 901,
+      "stripTop": 1365.5875244140625,
+      "stripWidth": 901,
+      "viewport": 1440,
+      "wardrobeTop": 1591.1875
+    },
+    {
+      "cardTopPositions": [
+        586.3875122070312,
+        586.3875122070312,
+        586.3875122070312,
+        586.3875122070312,
+        586.3875122070312,
+        586.3875122070312
+      ],
+      "count": 6,
+      "panelClientHeight": 618,
+      "panelHeight": 620,
+      "panelRight": 760.0000114440918,
+      "panelScrollHeight": 1010,
+      "scrollWidth": 805,
+      "stripScrollWidth": 832,
+      "stripTop": 1365.5875244140625,
+      "stripWidth": 690,
+      "viewport": 820,
+      "wardrobeTop": 2237.5875854492188
+    },
+    {
+      "cardTopPositions": [
+        465.2749938964844,
+        465.2749938964844,
+        465.2749938964844,
+        465.2749938964844,
+        465.2749938964844,
+        465.2749938964844
+      ],
+      "count": 6,
+      "panelClientHeight": 606,
+      "panelHeight": 607.6749877929688,
+      "panelRight": 346.4000072479248,
+      "panelScrollHeight": 1087,
+      "scrollWidth": 375,
+      "stripScrollWidth": 832,
+      "stripTop": 1074.0749816894531,
+      "stripWidth": 292,
+      "viewport": 390,
+      "wardrobeTop": 1933.750061035156
+    }
+  ],
+  "realPageLimit": 6,
+  "largeCounts": "8/15 projection fixtures only; user approved preserving category replacement"
+}

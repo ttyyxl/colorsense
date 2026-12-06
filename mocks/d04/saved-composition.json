@@ -1,0 +1,72 @@
+{
+  "mock": true,
+  "note": "仅离线契约样例，非真实数据库或媒体持久化回执",
+  "data": {
+    "name": "D04演示布局",
+    "snapshot": {
+      "canvasWidth": 1080,
+      "canvasHeight": 1350,
+      "canvasSchemaVersion": 1,
+      "backgroundColor": "#F4F8FE",
+      "backgroundResourceId": null,
+      "backgroundPersistence": "none",
+      "canvasConfig": {
+        "coordinateSystem": "logical-center",
+        "activeCanvasId": "canvas-1"
+      },
+      "items": [
+        {
+          "itemId": "mock-item-top",
+          "category": "top",
+          "resourceId": "mock-resource-top",
+          "x": 400,
+          "y": 330,
+          "width": 570,
+          "height": 590,
+          "scale": 1,
+          "rotation": -5,
+          "zIndex": 1,
+          "visible": true,
+          "locked": false,
+          "ownership": "owned",
+          "slot": "top",
+          "name": "测试白衬衫",
+          "source": "demo",
+          "sourceOwnerUserId": "mock-user-1"
+        },
+        {
+          "itemId": "mock-item-bottom",
+          "category": "bottom",
+          "resourceId": "mock-resource-bottom",
+          "x": 420,
+          "y": 920,
+          "width": 440,
+          "height": 730,
+          "scale": 1,
+          "rotation": 3,
+          "zIndex": 2,
+          "visible": true,
+          "locked": false,
+          "ownership": "wishlist",
+          "slot": "bottom",
+          "name": "测试蓝色下装",
+          "source": "demo",
+          "sourceOwnerUserId": "mock-user-1"
+        }
+      ],
+      "cover": {
+        "resourceId": null,
+        "mediaType": null,
+        "width": 1080,
+        "height": 1350,
+        "status": "unavailable"
+      }
+    },
+    "compositionId": "00000000-0000-4000-8000-000000000004",
+    "ownerUserId": "mock-user-1",
+    "createdAt": "2026-12-06T00:00:00Z",
+    "updatedAt": "2026-12-06T00:00:00Z",
+    "revision": 1,
+    "status": "active"
+  }
+}
