@@ -4,6 +4,7 @@ import type {
   BlockRecord,
   CommunityCommentRecord,
   CommunityPostRecord,
+  CreatorPersonaProfile,
   DiagnosisSnapshot,
   EngagementEventRecord,
   FavoriteRecord,
@@ -13,6 +14,13 @@ import type {
   ReportRecord,
   UserAccountRecord,
 } from "@/lib/member-c/types";
+
+export interface PostLikeRecord {
+  postId: string;
+  uid: string;
+  email: string;
+  createdAt: string;
+}
 
 export interface CrossModuleCounts {
   wardrobeCount?: number;
@@ -29,7 +37,7 @@ export interface MemberCStore {
   upsertUser(uid: string, patch: Partial<UserAccountRecord> & { email?: string }): Promise<UserAccountRecord>;
   getLatestDiagnosis(uid: string): Promise<DiagnosisSnapshot | null>;
 
-  listPosts(options?: { statuses?: string[]; uid?: string }): Promise<CommunityPostRecord[]>;
+  listPosts(options?: { statuses?: string[]; uid?: string; limit?: number }): Promise<CommunityPostRecord[]>;
   getPostById(id: string): Promise<CommunityPostRecord | null>;
   findPostByIdempotencyKey(uid: string, key: string): Promise<CommunityPostRecord | null>;
   createPost(post: Omit<CommunityPostRecord, "id" | "createdAt" | "updatedAt"> & { id?: string }): Promise<CommunityPostRecord>;
@@ -101,4 +109,25 @@ export interface MemberCStore {
     input: Omit<AdminAccountRecord, "id" | "createdAt" | "updatedAt"> & { id?: string },
   ): Promise<AdminAccountRecord>;
   updateAdminAccount(id: string, patch: Partial<AdminAccountRecord>): Promise<AdminAccountRecord | null>;
+
+  // C10: 多套人设管理
+  listCreatorPersonas(uid: string): Promise<CreatorPersonaProfile[]>;
+  getCreatorPersonaById(id: string): Promise<CreatorPersonaProfile | null>;
+  createCreatorPersona(
+    input: Omit<CreatorPersonaProfile, "id" | "createdAt" | "updatedAt"> & { id?: string },
+  ): Promise<CreatorPersonaProfile>;
+  updateCreatorPersona(id: string, patch: Partial<CreatorPersonaProfile>): Promise<CreatorPersonaProfile | null>;
+  deleteCreatorPersona(id: string): Promise<boolean>;
+  clearDefaultCreatorPersona(uid: string, exceptId?: string): Promise<void>;
+
+  // C10: 真实带时间戳统计查询
+  listUsers(): Promise<UserAccountRecord[]>;
+  listLikesForPosts(postIds?: string[]): Promise<PostLikeRecord[]>;
+  listCommentsForPosts(postIds?: string[]): Promise<CommunityCommentRecord[]>;
+  listFavoritesForPosts(postIds?: string[]): Promise<FavoriteRecord[]>;
+  listEngagementEvents(options?: {
+    postIds?: string[];
+    eventTypes?: EngagementEventRecord["eventType"][];
+  }): Promise<EngagementEventRecord[]>;
+  listAllFollows(): Promise<FollowRecord[]>;
 }

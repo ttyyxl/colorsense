@@ -8,6 +8,7 @@ import {
   type CommunityCommentRecord,
   type CommunityPostRecord,
   type CreatorPersona,
+  type CreatorPersonaProfile,
   type DiagnosisSnapshot,
   type EngagementEventRecord,
   type FavoriteRecord,
@@ -38,7 +39,8 @@ import {
   type Filter,
 } from "@/lib/server/pg";
 import { listUserWardrobeItems } from "@/lib/server/wardrobe";
-import type { CrossModuleCounts, MemberCStore } from "./store";
+import { MemberCError } from "./errors";
+import type { CrossModuleCounts, MemberCStore, PostLikeRecord } from "./store";
 
 interface PgUserRow {
   user_id: string;
@@ -50,11 +52,23 @@ interface PgUserRow {
   legacy_role?: string | null;
   onboarding_completed?: boolean | null;
   persona_skipped?: boolean | null;
+  active_persona_id?: string | null;
   profile?: UserAccountRecord["profile"] | null;
   persona?: CreatorPersona | null;
   privacy_settings?: PrivacySettings | null;
   created_at?: string | null;
   updated_at?: string | null;
+}
+
+interface PgCreatorPersonaRow {
+  id: string;
+  user_id: string;
+  name: string;
+  description?: string | null;
+  persona?: CreatorPersona | null;
+  is_default?: boolean | null;
+  created_at: string;
+  updated_at: string;
 }
 
 interface PgPostRow {
@@ -224,6 +238,25 @@ function wrapSchemaError(error: unknown): never {
   throw error;
 }
 
+function wrapC10SchemaError(error: unknown): never {
+  if (isSchemaMissingError(error)) {
+    throw new MemberCError(
+      503,
+      "SCHEMA_MIGRATION_REQUIRED",
+      "数据库尚未执行 C10 多套人设增量迁移脚本（db/migrations/20261206_member_c_c10_up.sql），请先在 CloudBase SQL 编辑器执行迁移。",
+    );
+  }
+  throw error;
+}
+
+function chunkIds(ids: string[], size = 100): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) {
+    chunks.push(ids.slice(i, i + size));
+  }
+  return chunks;
+}
+
 function normalizeRole(value: string | null | undefined): UserRole {
   if (value === "moderator" || value === "admin") {
     return value;
@@ -264,6 +297,7 @@ function mapUserRow(row: PgUserRow): UserAccountRecord {
     legacyRole: typeof row.legacy_role === "string" ? row.legacy_role : null,
     onboardingCompleted: row.onboarding_completed === true,
     personaSkipped: row.persona_skipped === true,
+    activePersonaId: typeof row.active_persona_id === "string" ? row.active_persona_id : null,
     profile: row.profile ?? null,
     persona: row.persona ?? null,
     privacySettings: privacy
@@ -388,6 +422,7 @@ export class PgMemberCStore implements MemberCStore {
     if (patch.legacyRole !== undefined) payload.legacy_role = patch.legacyRole;
     if (patch.onboardingCompleted !== undefined) payload.onboarding_completed = patch.onboardingCompleted;
     if (patch.personaSkipped !== undefined) payload.persona_skipped = patch.personaSkipped;
+    if (patch.activePersonaId !== undefined) payload.active_persona_id = patch.activePersonaId;
     if (patch.profile !== undefined) payload.profile = patch.profile;
     if (patch.persona !== undefined) payload.persona = patch.persona;
     if (patch.privacySettings !== undefined) payload.privacy_settings = patch.privacySettings;
@@ -431,7 +466,7 @@ export class PgMemberCStore implements MemberCStore {
     };
   }
 
-  async listPosts(options: { statuses?: string[]; uid?: string } = {}): Promise<CommunityPostRecord[]> {
+  async listPosts(options: { statuses?: string[]; uid?: string; limit?: number } = {}): Promise<CommunityPostRecord[]> {
     const filters: Filter[] = [];
     if (options.uid) {
       filters.push(["uid", "eq", options.uid]);
@@ -439,11 +474,12 @@ export class PgMemberCStore implements MemberCStore {
     if (options.statuses && options.statuses.length > 0) {
       filters.push(["status", "in", `(${options.statuses.join(",")})`]);
     }
+    const limit = options.limit ?? 300;
     try {
       const rows = await pgSelect<PgPostRow>("cs_community_posts", {
         filters,
         order: "created_at.desc",
-        limit: 300,
+        limit,
       });
       return rows.map(mapPostRow);
     } catch (error) {
@@ -452,7 +488,7 @@ export class PgMemberCStore implements MemberCStore {
         const fallbackRows = await pgSelect<PgPostRow>("cs_community_posts", {
           select: "id,uid,user_email,user_name,content,season_type,tags,created_at,updated_at",
           order: "created_at.desc",
-          limit: 300,
+          limit,
         });
         return fallbackRows.map(mapPostRow);
       }
@@ -805,6 +841,7 @@ export class PgMemberCStore implements MemberCStore {
           style_category: fav.styleCategory,
           note: fav.note,
           snapshot: fav.snapshot,
+          ...(!existing ? { created_at: now } : {}),
           updated_at: now,
         },
         { onConflict: "post_id,uid" },
@@ -1384,6 +1421,288 @@ export class PgMemberCStore implements MemberCStore {
       wrapSchemaError(error);
     }
   }
+
+  async listCreatorPersonas(uid: string): Promise<CreatorPersonaProfile[]> {
+    try {
+      const rows = await pgSelect<PgCreatorPersonaRow>("cs_creator_personas", {
+        filters: [["user_id", "eq", uid]],
+        order: "is_default.desc,updated_at.desc",
+        limit: 50,
+      });
+      return rows.map(mapCreatorPersonaRow);
+    } catch (error) {
+      wrapC10SchemaError(error);
+    }
+  }
+
+  async getCreatorPersonaById(id: string): Promise<CreatorPersonaProfile | null> {
+    try {
+      const row = await pgSelectOne<PgCreatorPersonaRow>("cs_creator_personas", {
+        filters: byId(id),
+      });
+      return row ? mapCreatorPersonaRow(row) : null;
+    } catch (error) {
+      if (error instanceof PostgrestError && error.code === "22P02") {
+        return null;
+      }
+      wrapC10SchemaError(error);
+    }
+  }
+
+  async createCreatorPersona(
+    input: Omit<CreatorPersonaProfile, "id" | "createdAt" | "updatedAt"> & { id?: string },
+  ): Promise<CreatorPersonaProfile> {
+    const now = new Date().toISOString();
+    try {
+      const rows = await pgInsert<PgCreatorPersonaRow>("cs_creator_personas", {
+        ...(input.id ? { id: input.id } : {}),
+        user_id: input.userId,
+        name: input.name,
+        description: input.description,
+        persona: input.persona,
+        is_default: input.isDefault,
+        created_at: now,
+        updated_at: now,
+      });
+      return mapCreatorPersonaRow(rows[0]);
+    } catch (error) {
+      wrapC10SchemaError(error);
+    }
+  }
+
+  async updateCreatorPersona(
+    id: string,
+    patch: Partial<CreatorPersonaProfile>,
+  ): Promise<CreatorPersonaProfile | null> {
+    const body: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (patch.name !== undefined) body.name = patch.name;
+    if (patch.description !== undefined) body.description = patch.description;
+    if (patch.persona !== undefined) body.persona = patch.persona;
+    if (patch.isDefault !== undefined) body.is_default = patch.isDefault;
+
+    try {
+      const rows = await pgUpdate<PgCreatorPersonaRow>("cs_creator_personas", byId(id), body);
+      return rows[0] ? mapCreatorPersonaRow(rows[0]) : null;
+    } catch (error) {
+      wrapC10SchemaError(error);
+    }
+  }
+
+  async deleteCreatorPersona(id: string): Promise<boolean> {
+    try {
+      const deleted = await pgDelete<{ id: string }>("cs_creator_personas", byId(id));
+      return deleted.length > 0;
+    } catch (error) {
+      wrapC10SchemaError(error);
+    }
+  }
+
+  async clearDefaultCreatorPersona(uid: string, exceptId?: string): Promise<void> {
+    try {
+      const filters: Filter[] = [
+        ["user_id", "eq", uid],
+        ["is_default", "eq", true],
+      ];
+      if (exceptId) {
+        filters.push(["id", "neq", exceptId]);
+      }
+      await pgUpdate<PgCreatorPersonaRow>("cs_creator_personas", filters, {
+        is_default: false,
+        updated_at: new Date().toISOString(),
+      });
+    } catch (error) {
+      wrapC10SchemaError(error);
+    }
+  }
+
+  async listUsers(): Promise<UserAccountRecord[]> {
+    try {
+      const rows = await pgSelect<PgUserRow>("cs_users", {
+        order: "created_at.desc",
+        limit: 2000,
+      });
+      return rows.map(mapUserRow);
+    } catch (error) {
+      if (isSchemaMissingError(error)) {
+        const rows = await pgSelect<PgUserRow>("cs_users", {
+          select: "user_id,email,nickname,role,created_at,updated_at",
+          order: "created_at.desc",
+          limit: 2000,
+        });
+        return rows.map(mapUserRow);
+      }
+      throw error;
+    }
+  }
+
+  async listLikesForPosts(postIds?: string[]): Promise<PostLikeRecord[]> {
+    if (postIds && postIds.length === 0) return [];
+    const fetchRows = async (filters: Filter[]) => {
+      const rows = await pgSelect<{ post_id: string; uid: string; user_email?: string | null; created_at: string }>(
+        "cs_post_likes",
+        {
+          select: "post_id,uid,user_email,created_at",
+          filters,
+          order: "created_at.desc",
+          limit: 5000,
+        },
+      );
+      return rows.map((r) => ({
+        postId: r.post_id,
+        uid: r.uid,
+        email: r.user_email ?? "",
+        createdAt: r.created_at,
+      }));
+    };
+
+    try {
+      if (!postIds) {
+        return await fetchRows([]);
+      }
+      const chunks = chunkIds(Array.from(new Set(postIds)));
+      const batches = await Promise.all(
+        chunks.map((batch) => fetchRows([["post_id", "in", `(${batch.join(",")})`]])),
+      );
+      return batches.flat();
+    } catch (error) {
+      if (isSchemaMissingError(error)) return [];
+      throw error;
+    }
+  }
+
+  async listCommentsForPosts(postIds?: string[]): Promise<CommunityCommentRecord[]> {
+    if (postIds && postIds.length === 0) return [];
+    const fetchRows = async (filters: Filter[]) => {
+      try {
+        const rows = await pgSelect<PgCommentRow>("cs_post_comments", {
+          filters,
+          order: "created_at.desc",
+          limit: 5000,
+        });
+        return rows.map(mapCommentRow);
+      } catch (error) {
+        if (isSchemaMissingError(error)) {
+          const rows = await pgSelect<PgCommentRow>("cs_post_comments", {
+            select: "id,post_id,uid,user_email,user_name,content,created_at",
+            filters,
+            order: "created_at.desc",
+            limit: 5000,
+          });
+          return rows.map(mapCommentRow);
+        }
+        throw error;
+      }
+    };
+
+    if (!postIds) {
+      return fetchRows([]);
+    }
+    const chunks = chunkIds(Array.from(new Set(postIds)));
+    const batches = await Promise.all(
+      chunks.map((batch) => fetchRows([["post_id", "in", `(${batch.join(",")})`]])),
+    );
+    return batches.flat();
+  }
+
+  async listFavoritesForPosts(postIds?: string[]): Promise<FavoriteRecord[]> {
+    if (postIds && postIds.length === 0) return [];
+    const fetchRows = async (filters: Filter[]) => {
+      const rows = await pgSelect<PgFavoriteRow>("cs_post_favorites", {
+        filters,
+        order: "created_at.desc",
+        limit: 5000,
+      });
+      return rows.map((row) => ({
+        postId: row.post_id,
+        uid: row.uid,
+        sceneCategory: row.scene_category,
+        styleCategory: row.style_category,
+        note: row.note,
+        snapshot: row.snapshot,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }));
+    };
+
+    try {
+      if (!postIds) {
+        return await fetchRows([]);
+      }
+      const chunks = chunkIds(Array.from(new Set(postIds)));
+      const batches = await Promise.all(
+        chunks.map((batch) => fetchRows([["post_id", "in", `(${batch.join(",")})`]])),
+      );
+      return batches.flat();
+    } catch (error) {
+      if (isSchemaMissingError(error)) return [];
+      throw error;
+    }
+  }
+
+  async listEngagementEvents(
+    options: { postIds?: string[]; eventTypes?: EngagementEventRecord["eventType"][] } = {},
+  ): Promise<EngagementEventRecord[]> {
+    if (options.postIds && options.postIds.length === 0) return [];
+    if (options.eventTypes && options.eventTypes.length === 0) return [];
+
+    const baseFilters: Filter[] = [];
+    if (options.eventTypes && options.eventTypes.length > 0) {
+      baseFilters.push(["event_type", "in", `(${options.eventTypes.join(",")})`]);
+    }
+
+    const fetchRows = async (filters: Filter[]) => {
+      const rows = await pgSelect<PgEngagementRow>("cs_engagement_events", {
+        filters,
+        order: "created_at.desc",
+        limit: 10000,
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        postId: row.post_id,
+        eventType: row.event_type,
+        actorUid: row.actor_uid ?? null,
+        dedupeKey: row.dedupe_key,
+        metadata: row.metadata ?? null,
+        createdAt: row.created_at,
+      }));
+    };
+
+    try {
+      if (!options.postIds) {
+        return await fetchRows(baseFilters);
+      }
+      const chunks = chunkIds(Array.from(new Set(options.postIds)));
+      const batches = await Promise.all(
+        chunks.map((batch) => fetchRows([...baseFilters, ["post_id", "in", `(${batch.join(",")})`]])),
+      );
+      return batches.flat();
+    } catch (error) {
+      if (isSchemaMissingError(error)) return [];
+      throw error;
+    }
+  }
+
+  async listAllFollows(): Promise<FollowRecord[]> {
+    try {
+      const rows = await pgSelect<{ follower_uid: string; following_uid: string; created_at: string }>(
+        "cs_user_follows",
+        {
+          order: "created_at.desc",
+          limit: 5000,
+        },
+      );
+      return rows.map((r) => ({
+        followerUid: r.follower_uid,
+        followingUid: r.following_uid,
+        createdAt: r.created_at,
+      }));
+    } catch (error) {
+      if (isSchemaMissingError(error)) return [];
+      throw error;
+    }
+  }
 }
 
 function mapReportRow(row: PgReportRow): ReportRecord {
@@ -1444,6 +1763,37 @@ function mapNotificationRow(row: PgNotificationRow): NotificationRecord {
     isRead: row.is_read,
     readAt: row.read_at ?? null,
     createdAt: row.created_at,
+  };
+}
+
+function mapCreatorPersonaRow(row: PgCreatorPersonaRow): CreatorPersonaProfile {
+  const rawPersona: Partial<CreatorPersona> = row.persona ?? {};
+  return {
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    description: typeof row.description === "string" ? row.description : "",
+    persona: {
+      positioning: Array.isArray(rawPersona.positioning) ? rawPersona.positioning : [],
+      customPositioning: rawPersona.customPositioning,
+      audienceGoals: Array.isArray(rawPersona.audienceGoals) ? rawPersona.audienceGoals : [],
+      customAudienceGoal: rawPersona.customAudienceGoal,
+      visualPreferences: Array.isArray(rawPersona.visualPreferences) ? rawPersona.visualPreferences : [],
+      customVisualPreference: rawPersona.customVisualPreference,
+      compositionPreference: rawPersona.compositionPreference,
+      copyTone: rawPersona.copyTone,
+      copyLanguage: rawPersona.copyLanguage,
+      copyLength: rawPersona.copyLength,
+      commonWords: Array.isArray(rawPersona.commonWords) ? rawPersona.commonWords : [],
+      forbiddenWords: Array.isArray(rawPersona.forbiddenWords) ? rawPersona.forbiddenWords : [],
+      publishPlatforms: Array.isArray(rawPersona.publishPlatforms) ? rawPersona.publishPlatforms : [],
+      defaultSpec: rawPersona.defaultSpec,
+      defaultDisplayMode: rawPersona.defaultDisplayMode,
+      updatedAt: rawPersona.updatedAt,
+    },
+    isDefault: row.is_default === true,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 

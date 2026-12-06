@@ -2,7 +2,9 @@
 
 import type {
   AdminAccountPublicDTO,
+  AdminOperationsAnalyticsDTO,
   AdminSessionDTO,
+  AnalyticsTimeRange,
   AppealRecord,
   ModerationActionRecord,
   PublicPostDTO,
@@ -208,4 +210,11 @@ export async function setAdminAccountActive(id: string, isActive: boolean): Prom
     },
   );
   return res.account;
+}
+
+export async function fetchAdminAnalytics(range: AnalyticsTimeRange = "30d"): Promise<AdminOperationsAnalyticsDTO> {
+  const res = await adminJson<{ success: boolean; analytics: AdminOperationsAnalyticsDTO }>(
+    `/api/admin/analytics?range=${encodeURIComponent(range)}`,
+  );
+  return res.analytics;
 }

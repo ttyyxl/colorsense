@@ -17,9 +17,15 @@
 | `GET /api/me` | 必须登录 | 无 | `user`: `{ uid, email, nickname, bio, avatarUrl, role, legacyRole, onboardingCompleted, personaSkipped, canPublish, canCreate, latestSeason, seasonUncertain }` |
 | `GET /api/me/profile` | 必须登录 | 无 | `profile`: 基础账号资料（不含敏感密钥） |
 | `PATCH /api/me/profile` | 必须登录 | `{ nickname?, bio?, avatarUrl?, personaSkipped?, onboardingCompleted? }`（禁止传 `role`/`uid`） | 更新后资料；传 `role`/`uid` 返回 `403` |
-| `GET /api/me/persona` | 必须登录 | 无 | `aestheticArchive`, `persona`, `privacySettings`, `personaSkipped`, `c10Status: "pending_schedule"` |
-| `PUT /api/me/persona` | 必须登录 | `{ personaSkipped?, persona?, privacySettings? }`（禁止传 `role`/`diagnosis`） | 持久化后人设与隐私配置 |
-| `GET/POST /api/me/persona/creator-context` | 必须登录 | POST 可选 `{ overrideStyle?, overrideTone?, overridePlatform?, overrideVisualPreference? }` | `context`: 最小授权美学档案 + 默认人设 + 本次生效配置 + 服务端强制隐私锁（`noFace`, `preserveSkinTone`, `noUnauthorizedPortrait`） |
+| `GET /api/me/persona` | 必须登录 | 无 | `aestheticArchive`, `persona`, `privacySettings`, `personaSkipped`, `multiPersonaSupported`, `c10Status`, `activePersonaId`, `defaultPersonaId`, `personas` |
+| `PUT /api/me/persona` | 必须登录 | `{ personaSkipped?, persona?, privacySettings? }`（禁止传 `role`/`diagnosis`） | 持久化后人设与隐私配置，并同步活跃/默认套系 |
+| `GET /api/me/personas` | 必须登录 | 无 | 多套人设列表、当前活跃与默认 ID、`multiPersonaStorageReady`、`maxPersonas: 10`（未迁移时自动只读降级） |
+| `POST /api/me/personas` | 必须登录 | `{ name, description?, persona?, isDefault?, setActive? }` | 创建新套系（名称 1..40 判重 409，上限 10 套 422，首套自动默认+活跃） |
+| `GET/PATCH/DELETE /api/me/personas/:id` | 必须本人 | PATCH 支持 `{ name?, description?, persona?, isDefault?, setActive? }` | 查看/更新/删除人设；跨用户 403、不存在 404；删除活跃/默认/末套自动回退；不改写历史作品 |
+| `POST /api/me/personas/:id/select` | 必须本人 | 无 | 切换当前使用人设（同步 `cs_users.active_persona_id` 与 `cs_users.persona`） |
+| `POST /api/me/personas/:id/default` | 必须本人 | 无 | 切换默认兜底人设（唯一部分索引保证每用户至多 1 套默认） |
+| `GET/POST /api/me/persona/creator-context` | 必须登录 | GET query / POST body 支持可选 `personaId` 及 `overrideStyle?`, `overrideTone?`, `overridePlatform?`, `overrideVisualPreference?` | `context`（`contractVersion: "1.1"`）：最小授权美学档案 + `selectedPersona` + `availablePersonas` + 本次生效配置 + 服务端强制隐私锁 |
+| `GET /api/me/stats` | 必须登录 | query: `range?` (`7d\|30d\|90d\|all`, 默认 `30d`), `postId?`（禁止传 `uid`/`userId` 参数，否则 403） | 个人非删除作品的时间窗统计汇总、全时段累计、日粒度对账趋势 `trend`、单篇明细、统计口径与 `unavailable` 跨模块占位 |
 
 ---
 
@@ -96,5 +102,24 @@
 | `POST /api/admin/auth/change-password` | 必须管理员会话 | `{ currentPassword, newPassword }` | 强度校验、更新 Argon2id 哈希、递增 `token_version` 并轮换 Cookie |
 | `GET /api/admin/accounts` | 仅 `role='admin'` | 无 | 返回管理员/审核员列表（绝不返回 `passwordHash`） |
 | `PATCH /api/admin/accounts/:id` | 仅 `role='admin'` | `{ isActive }` | 启用/禁用其他管理员账号（禁止禁用自己） |
+| `GET /api/admin/analytics` | 仅 `role='admin'`（`moderator` 返回 `403 ADMIN_ROLE_REQUIRED`） | query: `range?` (`7d\|30d\|90d\|all`, 默认 `30d`) | 全站 C 域真实聚合（用户/作品/互动/治理/可对账日趋势）及显式 `unavailableModules`（A/B/D 与全局登录 DAU） |
+
+<a id="c10-placeholders"></a>
+### 6.1 C10 跨模块指标占位约定（A / B / D）
+
+个人作品统计（`/api/me/stats`）与管理员运营看板（`/api/admin/analytics`）中的未接入跨模块指标统一使用 `UnavailableMetricDTO`：
+```json
+{
+  "key": "member_d_external_channels",
+  "label": "成员 D 外部渠道分发与账号绑定统计",
+  "ownerMember": "D",
+  "available": false,
+  "status": "unavailable",
+  "value": null,
+  "reason": "成员 D 外部 OAuth 授权与跨平台发布统计尚未接入，不可用。",
+  "contractRef": "docs/member-c/02-api-contract.md#c10-placeholders"
+}
+```
+严禁使用 `0`、模拟随机数或站内导出次数冒充真实跨模块或外部渠道数据。
 
 > 审核接口复用说明：第一轮 `GET /api/community/moderation/queue`（第二轮已扩展返回 `publishedPosts`、`rejectedPosts`、`removedPosts`、`resolvedReports`、`resolvedAppeals` 与 `counts`）、`POST /api/community/moderation/posts/:id/review`、`POST .../reports/:id/resolve` 与 `POST .../appeals/:id/resolve` 均支持通过 `cs_admin_session` Cookie 鉴权。

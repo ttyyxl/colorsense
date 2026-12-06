@@ -17,6 +17,8 @@ import {
 import {
   DEFAULT_CREATOR_PERSONA,
   DEFAULT_PRIVACY_SETTINGS,
+  type AdminOperationsAnalyticsDTO,
+  type AnalyticsTimeRange,
   type AppealRecord,
   type BlockRecord,
   type CommunityFeedQuery,
@@ -24,11 +26,14 @@ import {
   type CreatorContextDTO,
   type CreatorContextRequest,
   type CreatorPersona,
+  type CreatorPersonaItemDTO,
+  type CreatorPersonaProfile,
   type FavoriteDTO,
   type FollowRecord,
   type ModerationActionRecord,
   type NotificationRecord,
   type PersonalCenterDashboardDTO,
+  type PersonalWorksStatsDTO,
   type PostStatus,
   type PrivacySettings,
   type PublicCommentDTO,
@@ -36,6 +41,7 @@ import {
   type PublicUserProfileDTO,
   type RecreationAuthorizationDTO,
   type ReportRecord,
+  type UnavailableMetricDTO,
   type UserAccountRecord,
 } from "@/lib/member-c/types";
 import {
@@ -43,8 +49,11 @@ import {
   createCommentSchema,
   createPostSchema,
   createReportSchema,
+  creatorPersonaCreateSchema,
+  creatorPersonaPatchSchema,
   favoritePutSchema,
   markNotificationsReadSchema,
+  parseAnalyticsRange,
   patchPostSchema,
   personaPutSchema,
   profilePatchSchema,
@@ -55,9 +64,135 @@ import {
   sanitizePlainText,
   stablePayloadHash,
 } from "@/lib/member-c/validation";
-import { requireModerator, requireOwner, type ResolvedActor } from "./auth";
+import { requireAdminRole, requireModerator, requireOwner, type ResolvedActor } from "./auth";
 import { MemberCError } from "./errors";
 import type { MemberCStore } from "./store";
+
+const MAX_PERSONAS_PER_USER = 10;
+
+const RANGE_LABELS: Record<AnalyticsTimeRange, string> = {
+  "7d": "近 7 天",
+  "30d": "近 30 天",
+  "90d": "近 90 天",
+  all: "全部时间",
+};
+
+function isSchemaMigrationError(error: unknown): boolean {
+  if (error instanceof MemberCError && error.code === "SCHEMA_MIGRATION_REQUIRED") {
+    return true;
+  }
+  return error instanceof Error && error.message.includes("SCHEMA_MIGRATION_REQUIRED");
+}
+
+function hasNonEmptyPersona(persona: Partial<CreatorPersona> | null | undefined): boolean {
+  if (!persona) return false;
+  return Object.entries(persona).some(([key, value]) => {
+    if (key === "updatedAt") return false;
+    if (Array.isArray(value)) return value.length > 0;
+    return typeof value === "string" ? value.trim().length > 0 : Boolean(value);
+  });
+}
+
+function normalizePersonaInput(raw: Partial<CreatorPersona>, now: string): CreatorPersona {
+  return {
+    positioning: Array.isArray(raw.positioning) ? raw.positioning.map((s) => sanitizePlainText(s, 32)).filter(Boolean) : [],
+    ...(raw.customPositioning ? { customPositioning: sanitizePlainText(raw.customPositioning, 40) } : {}),
+    audienceGoals: Array.isArray(raw.audienceGoals) ? raw.audienceGoals.map((s) => sanitizePlainText(s, 32)).filter(Boolean) : [],
+    ...(raw.customAudienceGoal ? { customAudienceGoal: sanitizePlainText(raw.customAudienceGoal, 40) } : {}),
+    visualPreferences: Array.isArray(raw.visualPreferences)
+      ? raw.visualPreferences.map((s) => sanitizePlainText(s, 32)).filter(Boolean)
+      : [],
+    ...(raw.customVisualPreference
+      ? { customVisualPreference: sanitizePlainText(raw.customVisualPreference, 40) }
+      : {}),
+    ...(raw.compositionPreference ? { compositionPreference: sanitizePlainText(raw.compositionPreference, 60) } : {}),
+    ...(raw.copyTone ? { copyTone: sanitizePlainText(raw.copyTone, 40) } : {}),
+    ...(raw.copyLanguage ? { copyLanguage: sanitizePlainText(raw.copyLanguage, 30) } : {}),
+    ...(raw.copyLength ? { copyLength: raw.copyLength } : {}),
+    commonWords: Array.isArray(raw.commonWords) ? raw.commonWords.map((s) => sanitizePlainText(s, 24)).filter(Boolean) : [],
+    forbiddenWords: Array.isArray(raw.forbiddenWords) ? raw.forbiddenWords.map((s) => sanitizePlainText(s, 24)).filter(Boolean) : [],
+    publishPlatforms: Array.isArray(raw.publishPlatforms)
+      ? raw.publishPlatforms.map((s) => sanitizePlainText(s, 30)).filter(Boolean)
+      : [],
+    ...(raw.defaultSpec ? { defaultSpec: sanitizePlainText(raw.defaultSpec, 40) } : {}),
+    ...(raw.defaultDisplayMode ? { defaultDisplayMode: sanitizePlainText(raw.defaultDisplayMode, 40) } : {}),
+    updatedAt: now,
+  };
+}
+
+function normalizePrivacySettings(raw: PrivacySettings | null | undefined): PrivacySettings {
+  const src = raw ?? DEFAULT_PRIVACY_SETTINGS;
+  return {
+    noFace: typeof src.noFace === "boolean" ? src.noFace : DEFAULT_PRIVACY_SETTINGS.noFace,
+    preserveSkinTone:
+      typeof src.preserveSkinTone === "boolean" ? src.preserveSkinTone : DEFAULT_PRIVACY_SETTINGS.preserveSkinTone,
+    noUnauthorizedPortrait:
+      typeof src.noUnauthorizedPortrait === "boolean"
+        ? src.noUnauthorizedPortrait
+        : DEFAULT_PRIVACY_SETTINGS.noUnauthorizedPortrait,
+    publicFields: Array.isArray(src.publicFields) ? src.publicFields : [...DEFAULT_PRIVACY_SETTINGS.publicFields],
+  };
+}
+
+function computeWindowBounds(range: AnalyticsTimeRange, now = new Date()): {
+  windowStart: string | null;
+  windowStartMs: number | null;
+  windowEnd: string;
+  windowEndMs: number;
+  dayKeys: string[];
+} {
+  const windowEndMs = now.getTime();
+  const windowEnd = now.toISOString();
+  if (range === "all") {
+    return { windowStart: null, windowStartMs: null, windowEnd, windowEndMs, dayKeys: [] };
+  }
+  const days = range === "7d" ? 7 : range === "30d" ? 30 : 90;
+  const endUtcDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const startUtcDay = endUtcDay - (days - 1) * 24 * 60 * 60 * 1000;
+  const dayKeys: string[] = [];
+  for (let i = 0; i < days; i += 1) {
+    dayKeys.push(new Date(startUtcDay + i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  }
+  return {
+    windowStart: new Date(startUtcDay).toISOString(),
+    windowStartMs: startUtcDay,
+    windowEnd,
+    windowEndMs,
+    dayKeys,
+  };
+}
+
+function isWithinWindow(iso: string | null | undefined, startMs: number | null, endMs: number): boolean {
+  if (!iso) return false;
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return false;
+  if (ts > endMs) return false;
+  if (startMs !== null && ts < startMs) return false;
+  return true;
+}
+
+function resolveAllRangeDayKeys(timestamps: Array<string | null | undefined>, fallbackDay: string): string[] {
+  const dates = timestamps
+    .map((ts) => (ts ? new Date(ts) : null))
+    .filter((d): d is Date => Boolean(d && !Number.isNaN(d.getTime())))
+    .map((d) => d.toISOString().slice(0, 10));
+
+  if (dates.length === 0) {
+    return [fallbackDay];
+  }
+  const sortedUnique = Array.from(new Set(dates)).sort();
+  const minDate = new Date(`${sortedUnique[0]}T00:00:00.000Z`).getTime();
+  const maxDate = new Date(`${fallbackDay > sortedUnique[sortedUnique.length - 1] ? fallbackDay : sortedUnique[sortedUnique.length - 1]}T00:00:00.000Z`).getTime();
+  const spanDays = Math.round((maxDate - minDate) / (24 * 60 * 60 * 1000)) + 1;
+  if (spanDays <= 180) {
+    const keys: string[] = [];
+    for (let i = 0; i < spanDays; i += 1) {
+      keys.push(new Date(minDate + i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+    }
+    return keys;
+  }
+  return sortedUnique;
+}
 
 export class MemberCService {
   constructor(private readonly store: MemberCStore) {}
@@ -176,37 +311,95 @@ export class MemberCService {
     };
   }
 
-  async getMyPersona(actor: ResolvedActor) {
-    const account = await this.ensureUserAccount(actor);
-    const diagnosis = await this.store.getLatestDiagnosis(actor.uid).catch(() => null);
-    const uncertain = isDiagnosisUncertain(diagnosis);
+  private async loadOrMaterializePersonas(
+    actor: ResolvedActor,
+    account: UserAccountRecord,
+    options: { allowSchemaFallback?: boolean } = {},
+  ): Promise<{
+    ready: boolean;
+    items: CreatorPersonaProfile[];
+    account: UserAccountRecord;
+    activePersonaId: string | null;
+    defaultPersonaId: string | null;
+  }> {
+    try {
+      let items = await this.store.listCreatorPersonas(actor.uid);
+      let currentAccount = account;
 
-    const rawPersona: Partial<CreatorPersona> = account.persona ?? {};
-    const persona = {
-      ...DEFAULT_CREATOR_PERSONA,
-      ...rawPersona,
-      positioning: Array.isArray(rawPersona.positioning) ? rawPersona.positioning : [],
-      audienceGoals: Array.isArray(rawPersona.audienceGoals) ? rawPersona.audienceGoals : [],
-      visualPreferences: Array.isArray(rawPersona.visualPreferences) ? rawPersona.visualPreferences : [],
-      commonWords: Array.isArray(rawPersona.commonWords) ? rawPersona.commonWords : [],
-      forbiddenWords: Array.isArray(rawPersona.forbiddenWords) ? rawPersona.forbiddenWords : [],
-      publishPlatforms: Array.isArray(rawPersona.publishPlatforms) ? rawPersona.publishPlatforms : [],
-    };
-    const rawPrivacy = account.privacySettings ?? DEFAULT_PRIVACY_SETTINGS;
-    const privacySettings: PrivacySettings = {
-      noFace: typeof rawPrivacy.noFace === "boolean" ? rawPrivacy.noFace : DEFAULT_PRIVACY_SETTINGS.noFace,
-      preserveSkinTone:
-        typeof rawPrivacy.preserveSkinTone === "boolean"
-          ? rawPrivacy.preserveSkinTone
-          : DEFAULT_PRIVACY_SETTINGS.preserveSkinTone,
-      noUnauthorizedPortrait:
-        typeof rawPrivacy.noUnauthorizedPortrait === "boolean"
-          ? rawPrivacy.noUnauthorizedPortrait
-          : DEFAULT_PRIVACY_SETTINGS.noUnauthorizedPortrait,
-      publicFields: Array.isArray(rawPrivacy.publicFields)
-        ? rawPrivacy.publicFields
-        : [...DEFAULT_PRIVACY_SETTINGS.publicFields],
-    };
+      if (items.length === 0 && hasNonEmptyPersona(account.persona)) {
+        const created = await this.store.createCreatorPersona({
+          userId: actor.uid,
+          name: "默认创作人设",
+          description: "由历史单套人设自动兼容迁移",
+          persona: normalizePersonaInput(account.persona!, account.persona?.updatedAt ?? account.updatedAt),
+          isDefault: true,
+        });
+        items = [created];
+        if (currentAccount.activePersonaId !== created.id) {
+          currentAccount = await this.store.upsertUser(actor.uid, {
+            email: actor.email ?? currentAccount.email,
+            activePersonaId: created.id,
+          });
+        }
+      }
+
+      const defaultItem = items.find((p) => p.isDefault) ?? items[0] ?? null;
+      const activeItem =
+        items.find((p) => p.id === currentAccount.activePersonaId) ?? defaultItem ?? null;
+
+      return {
+        ready: true,
+        items,
+        account: currentAccount,
+        activePersonaId: activeItem?.id ?? null,
+        defaultPersonaId: defaultItem?.id ?? null,
+      };
+    } catch (error) {
+      if (options.allowSchemaFallback && isSchemaMigrationError(error)) {
+        const legacyItems: CreatorPersonaProfile[] = hasNonEmptyPersona(account.persona)
+          ? [
+              {
+                id: "legacy-single",
+                userId: actor.uid,
+                name: "默认创作人设",
+                description: "兼容模式（数据库尚未执行 C10 多套人设迁移）",
+                persona: normalizePersonaInput(account.persona!, account.persona?.updatedAt ?? account.updatedAt),
+                isDefault: true,
+                createdAt: account.createdAt,
+                updatedAt: account.updatedAt,
+              },
+            ]
+          : [];
+        return {
+          ready: false,
+          items: legacyItems,
+          account,
+          activePersonaId: legacyItems[0]?.id ?? null,
+          defaultPersonaId: legacyItems[0]?.id ?? null,
+        };
+      }
+      throw error;
+    }
+  }
+
+  async listMyPersonas(actor: ResolvedActor): Promise<{
+    aestheticArchive: Awaited<ReturnType<MemberCService["getMyPersona"]>>["aestheticArchive"];
+    personas: CreatorPersonaItemDTO[];
+    activePersonaId: string | null;
+    defaultPersonaId: string | null;
+    privacySettings: PrivacySettings;
+    personaSkipped: boolean;
+    multiPersonaStorageReady: boolean;
+    maxPersonas: number;
+  }> {
+    const baseAccount = await this.ensureUserAccount(actor);
+    const [diagnosis, resolved] = await Promise.all([
+      this.store.getLatestDiagnosis(actor.uid).catch(() => null),
+      this.loadOrMaterializePersonas(actor, baseAccount, { allowSchemaFallback: true }),
+    ]);
+
+    const uncertain = isDiagnosisUncertain(diagnosis);
+    const privacySettings = normalizePrivacySettings(resolved.account.privacySettings);
 
     return {
       aestheticArchive: {
@@ -219,14 +412,301 @@ export class MemberCService {
             ? "最近一次季型诊断存在不确定性提示，仅供参考。"
             : "已关联有效季型诊断档案。",
         colorPalette: diagnosis?.colorPalette ?? [],
-        styleProfile: account.profile,
+        styleProfile: resolved.account.profile,
+      },
+      personas: resolved.items.map((item) => ({
+        ...item,
+        isActive: item.id === resolved.activePersonaId,
+      })),
+      activePersonaId: resolved.activePersonaId,
+      defaultPersonaId: resolved.defaultPersonaId,
+      privacySettings,
+      personaSkipped: resolved.account.personaSkipped,
+      multiPersonaStorageReady: resolved.ready,
+      maxPersonas: MAX_PERSONAS_PER_USER,
+    };
+  }
+
+  async getMyPersonaById(actor: ResolvedActor, id: string): Promise<CreatorPersonaItemDTO> {
+    const account = await this.ensureUserAccount(actor);
+    const item = await this.store.getCreatorPersonaById(id);
+    if (!item) {
+      throw new MemberCError(404, "PERSONA_NOT_FOUND", "指定人设不存在。");
+    }
+    requireOwner(item.userId, actor, "创作人设");
+    return {
+      ...item,
+      isActive: account.activePersonaId === item.id,
+    };
+  }
+
+  async createMyPersona(actor: ResolvedActor, rawBody: unknown) {
+    const record = typeof rawBody === "object" && rawBody !== null ? (rawBody as Record<string, unknown>) : {};
+    if ("role" in record || "userId" in record || "uid" in record || "diagnosis" in record || "seasonType" in record) {
+      throw new MemberCError(403, "FORBIDDEN_FIELD_UPDATE", "人设接口不允许修改权限角色、用户标识或季型诊断结果。");
+    }
+
+    const parsed = creatorPersonaCreateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new MemberCError(400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "人设参数不合法。");
+    }
+
+    const baseAccount = await this.ensureUserAccount(actor);
+    const materialized = await this.loadOrMaterializePersonas(actor, baseAccount, { allowSchemaFallback: false });
+    const existing = materialized.items;
+
+    if (existing.length >= MAX_PERSONAS_PER_USER) {
+      throw new MemberCError(422, "PERSONA_LIMIT_REACHED", `每位用户最多可创建 ${MAX_PERSONAS_PER_USER} 套创作人设。`);
+    }
+
+    const cleanName = sanitizePlainText(parsed.data.name, 40);
+    if (!cleanName) {
+      throw new MemberCError(400, "VALIDATION_ERROR", "人设名称不能为空。");
+    }
+    if (existing.some((p) => p.name.trim().toLowerCase() === cleanName.toLowerCase())) {
+      throw new MemberCError(409, "DUPLICATE_PERSONA_NAME", `人设名称「${cleanName}」已存在，请使用其他名称。`);
+    }
+
+    const now = new Date().toISOString();
+    const isFirst = existing.length === 0;
+    const isDefault = isFirst ? true : Boolean(parsed.data.isDefault);
+    if (isDefault && !isFirst) {
+      await this.store.clearDefaultCreatorPersona(actor.uid);
+    }
+
+    const created = await this.store.createCreatorPersona({
+      userId: actor.uid,
+      name: cleanName,
+      description: sanitizePlainText(parsed.data.description, 200),
+      persona: normalizePersonaInput(parsed.data.persona, now),
+      isDefault,
+    });
+
+    const shouldBeActive = isFirst || parsed.data.setActive === true || !materialized.activePersonaId;
+    if (shouldBeActive) {
+      await this.store.upsertUser(actor.uid, {
+        email: actor.email ?? materialized.account.email,
+        activePersonaId: created.id,
+        persona: created.persona,
+        personaSkipped: false,
+      });
+    }
+
+    const defaultPersonaId = isDefault ? created.id : materialized.defaultPersonaId ?? created.id;
+    const activePersonaId = shouldBeActive ? created.id : materialized.activePersonaId;
+
+    return {
+      persona: { ...created, isActive: shouldBeActive },
+      activePersonaId,
+      defaultPersonaId,
+    };
+  }
+
+  async updateMyPersona(actor: ResolvedActor, id: string, rawBody: unknown) {
+    const record = typeof rawBody === "object" && rawBody !== null ? (rawBody as Record<string, unknown>) : {};
+    if ("role" in record || "userId" in record || "uid" in record || "diagnosis" in record || "seasonType" in record) {
+      throw new MemberCError(403, "FORBIDDEN_FIELD_UPDATE", "人设接口不允许修改权限角色、用户标识或季型诊断结果。");
+    }
+
+    const parsed = creatorPersonaPatchSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new MemberCError(400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "人设更新参数不合法。");
+    }
+
+    const existing = await this.store.getCreatorPersonaById(id);
+    if (!existing) {
+      throw new MemberCError(404, "PERSONA_NOT_FOUND", "指定人设不存在。");
+    }
+    requireOwner(existing.userId, actor, "创作人设");
+
+    const allMine = await this.store.listCreatorPersonas(actor.uid);
+    let nextName: string | undefined;
+    if (parsed.data.name !== undefined) {
+      nextName = sanitizePlainText(parsed.data.name, 40);
+      if (!nextName) {
+        throw new MemberCError(400, "VALIDATION_ERROR", "人设名称不能为空。");
+      }
+      if (allMine.some((p) => p.id !== id && p.name.trim().toLowerCase() === nextName!.toLowerCase())) {
+        throw new MemberCError(409, "DUPLICATE_PERSONA_NAME", `人设名称「${nextName}」已存在，请使用其他名称。`);
+      }
+    }
+
+    if (parsed.data.isDefault === true) {
+      await this.store.clearDefaultCreatorPersona(actor.uid, id);
+    }
+
+    const now = new Date().toISOString();
+    const updated = await this.store.updateCreatorPersona(id, {
+      ...(nextName !== undefined ? { name: nextName } : {}),
+      ...(parsed.data.description !== undefined
+        ? { description: sanitizePlainText(parsed.data.description, 200) }
+        : {}),
+      ...(parsed.data.persona !== undefined ? { persona: normalizePersonaInput(parsed.data.persona, now) } : {}),
+      ...(parsed.data.isDefault === true ? { isDefault: true } : {}),
+    });
+
+    const account = await this.ensureUserAccount(actor);
+    const isActive = parsed.data.setActive === true || account.activePersonaId === id;
+    if (isActive && updated) {
+      await this.store.upsertUser(actor.uid, {
+        email: actor.email ?? account.email,
+        activePersonaId: updated.id,
+        persona: updated.persona,
+        personaSkipped: false,
+      });
+    }
+
+    return {
+      persona: { ...(updated ?? existing), isActive },
+      activePersonaId: isActive ? id : account.activePersonaId ?? null,
+    };
+  }
+
+  async selectActivePersona(actor: ResolvedActor, id: string) {
+    const target = await this.store.getCreatorPersonaById(id);
+    if (!target) {
+      throw new MemberCError(404, "PERSONA_NOT_FOUND", "指定人设不存在。");
+    }
+    requireOwner(target.userId, actor, "创作人设");
+
+    const account = await this.ensureUserAccount(actor);
+    await this.store.upsertUser(actor.uid, {
+      email: actor.email ?? account.email,
+      activePersonaId: target.id,
+      persona: target.persona,
+      personaSkipped: false,
+    });
+
+    return {
+      persona: { ...target, isActive: true },
+      activePersonaId: target.id,
+    };
+  }
+
+  async setDefaultPersona(actor: ResolvedActor, id: string) {
+    const target = await this.store.getCreatorPersonaById(id);
+    if (!target) {
+      throw new MemberCError(404, "PERSONA_NOT_FOUND", "指定人设不存在。");
+    }
+    requireOwner(target.userId, actor, "创作人设");
+
+    await this.store.clearDefaultCreatorPersona(actor.uid, id);
+    const updated = await this.store.updateCreatorPersona(id, { isDefault: true });
+    const account = await this.ensureUserAccount(actor);
+
+    return {
+      persona: { ...(updated ?? { ...target, isDefault: true }), isActive: account.activePersonaId === id },
+      defaultPersonaId: id,
+    };
+  }
+
+  async deleteMyPersona(actor: ResolvedActor, id: string) {
+    const target = await this.store.getCreatorPersonaById(id);
+    if (!target) {
+      throw new MemberCError(404, "PERSONA_NOT_FOUND", "指定人设不存在。");
+    }
+    requireOwner(target.userId, actor, "创作人设");
+
+    const account = await this.ensureUserAccount(actor);
+    const allBefore = await this.store.listCreatorPersonas(actor.uid);
+    await this.store.deleteCreatorPersona(id);
+    const remaining = allBefore.filter((p) => p.id !== id);
+
+    if (remaining.length === 0) {
+      await this.store.upsertUser(actor.uid, {
+        email: actor.email ?? account.email,
+        activePersonaId: null,
+        persona: null,
+      });
+      return {
+        deletedId: id,
+        remainingCount: 0,
+        activePersonaId: null,
+        defaultPersonaId: null,
+      };
+    }
+
+    let defaultItem = remaining.find((p) => p.isDefault) ?? null;
+    if (!defaultItem) {
+      const candidate =
+        remaining.find((p) => p.id === account.activePersonaId) ??
+        remaining
+          .slice()
+          .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0];
+      defaultItem = (await this.store.updateCreatorPersona(candidate.id, { isDefault: true })) ?? {
+        ...candidate,
+        isDefault: true,
+      };
+    }
+
+    const stillActive = remaining.find((p) => p.id === account.activePersonaId) ?? null;
+    const nextActive = stillActive ?? defaultItem ?? remaining[0];
+    if (!stillActive) {
+      await this.store.upsertUser(actor.uid, {
+        email: actor.email ?? account.email,
+        activePersonaId: nextActive.id,
+        persona: nextActive.persona,
+      });
+    }
+
+    return {
+      deletedId: id,
+      remainingCount: remaining.length,
+      activePersonaId: nextActive.id,
+      defaultPersonaId: defaultItem.id,
+    };
+  }
+
+  async getMyPersona(actor: ResolvedActor) {
+    const baseAccount = await this.ensureUserAccount(actor);
+    const [diagnosis, resolved] = await Promise.all([
+      this.store.getLatestDiagnosis(actor.uid).catch(() => null),
+      this.loadOrMaterializePersonas(actor, baseAccount, { allowSchemaFallback: true }),
+    ]);
+    const uncertain = isDiagnosisUncertain(diagnosis);
+
+    const activeItem =
+      resolved.items.find((p) => p.id === resolved.activePersonaId) ??
+      resolved.items.find((p) => p.isDefault) ??
+      null;
+    const rawPersona: Partial<CreatorPersona> = activeItem?.persona ?? resolved.account.persona ?? {};
+    const persona = {
+      ...DEFAULT_CREATOR_PERSONA,
+      ...rawPersona,
+      positioning: Array.isArray(rawPersona.positioning) ? rawPersona.positioning : [],
+      audienceGoals: Array.isArray(rawPersona.audienceGoals) ? rawPersona.audienceGoals : [],
+      visualPreferences: Array.isArray(rawPersona.visualPreferences) ? rawPersona.visualPreferences : [],
+      commonWords: Array.isArray(rawPersona.commonWords) ? rawPersona.commonWords : [],
+      forbiddenWords: Array.isArray(rawPersona.forbiddenWords) ? rawPersona.forbiddenWords : [],
+      publishPlatforms: Array.isArray(rawPersona.publishPlatforms) ? rawPersona.publishPlatforms : [],
+    };
+    const privacySettings = normalizePrivacySettings(resolved.account.privacySettings);
+
+    return {
+      aestheticArchive: {
+        seasonType: diagnosis?.hasValidSeasonResult && diagnosis.seasonType ? diagnosis.seasonType : null,
+        diagnosisStatus: diagnosis?.diagnosisStatus ?? null,
+        seasonUncertain: uncertain,
+        seasonNotice: !diagnosis
+          ? "尚未完成季型诊断，当前为未知，可自由浏览社区与发布创作。"
+          : uncertain
+            ? "最近一次季型诊断存在不确定性提示，仅供参考。"
+            : "已关联有效季型诊断档案。",
+        colorPalette: diagnosis?.colorPalette ?? [],
+        styleProfile: resolved.account.profile,
       },
       persona,
       privacySettings,
-      personaSkipped: account.personaSkipped,
-      onboardingCompleted: account.onboardingCompleted,
-      multiPersonaSupported: false,
-      c10Status: "pending_schedule",
+      personaSkipped: resolved.account.personaSkipped,
+      onboardingCompleted: resolved.account.onboardingCompleted,
+      multiPersonaSupported: resolved.ready,
+      c10Status: resolved.ready ? "independent_ready" : "schema_migration_required",
+      activePersonaId: resolved.activePersonaId,
+      defaultPersonaId: resolved.defaultPersonaId,
+      personas: resolved.items.map((item) => ({
+        ...item,
+        isActive: item.id === resolved.activePersonaId,
+      })),
     };
   }
 
@@ -243,57 +723,150 @@ export class MemberCService {
 
     const current = await this.ensureUserAccount(actor);
     const now = new Date().toISOString();
-    const nextPersona = parsed.data.persona
-      ? {
-          ...parsed.data.persona,
-          positioning: parsed.data.persona.positioning.map((s) => sanitizePlainText(s, 32)),
-          customPositioning: parsed.data.persona.customPositioning
-            ? sanitizePlainText(parsed.data.persona.customPositioning, 40)
-            : undefined,
-          audienceGoals: parsed.data.persona.audienceGoals.map((s) => sanitizePlainText(s, 32)),
-          customAudienceGoal: parsed.data.persona.customAudienceGoal
-            ? sanitizePlainText(parsed.data.persona.customAudienceGoal, 40)
-            : undefined,
-          visualPreferences: parsed.data.persona.visualPreferences.map((s) => sanitizePlainText(s, 32)),
-          customVisualPreference: parsed.data.persona.customVisualPreference
-            ? sanitizePlainText(parsed.data.persona.customVisualPreference, 40)
-            : undefined,
-          compositionPreference: parsed.data.persona.compositionPreference
-            ? sanitizePlainText(parsed.data.persona.compositionPreference, 60)
-            : undefined,
-          copyTone: parsed.data.persona.copyTone ? sanitizePlainText(parsed.data.persona.copyTone, 40) : undefined,
-          copyLanguage: parsed.data.persona.copyLanguage
-            ? sanitizePlainText(parsed.data.persona.copyLanguage, 30)
-            : undefined,
-          commonWords: parsed.data.persona.commonWords.map((s) => sanitizePlainText(s, 24)),
-          forbiddenWords: parsed.data.persona.forbiddenWords.map((s) => sanitizePlainText(s, 24)),
-          publishPlatforms: parsed.data.persona.publishPlatforms.map((s) => sanitizePlainText(s, 30)),
-          updatedAt: now,
-        }
-      : current.persona;
-
+    const nextPersona = parsed.data.persona ? normalizePersonaInput(parsed.data.persona, now) : current.persona;
     const nextPrivacy: PrivacySettings = parsed.data.privacySettings ?? current.privacySettings;
     const nextSkipped = parsed.data.personaSkipped ?? (parsed.data.persona ? false : current.personaSkipped);
+
+    let syncedActivePersonaId = current.activePersonaId ?? null;
+    if (parsed.data.persona && nextPersona) {
+      try {
+        const existingList = await this.store.listCreatorPersonas(actor.uid);
+        const target =
+          existingList.find((p) => p.id === current.activePersonaId) ??
+          existingList.find((p) => p.isDefault) ??
+          existingList[0] ??
+          null;
+        if (target) {
+          await this.store.updateCreatorPersona(target.id, { persona: nextPersona });
+          syncedActivePersonaId = target.id;
+        } else {
+          const created = await this.store.createCreatorPersona({
+            userId: actor.uid,
+            name: "默认创作人设",
+            description: "由默认人设配置自动创建",
+            persona: nextPersona,
+            isDefault: true,
+          });
+          syncedActivePersonaId = created.id;
+        }
+      } catch (error) {
+        if (!isSchemaMigrationError(error)) {
+          throw error;
+        }
+      }
+    }
 
     const updated = await this.store.upsertUser(actor.uid, {
       email: actor.email ?? current.email,
       persona: nextPersona,
       privacySettings: nextPrivacy,
       personaSkipped: nextSkipped,
+      ...(syncedActivePersonaId !== (current.activePersonaId ?? null)
+        ? { activePersonaId: syncedActivePersonaId }
+        : {}),
     });
 
     return {
       persona: updated.persona ?? DEFAULT_CREATOR_PERSONA,
       privacySettings: updated.privacySettings,
       personaSkipped: updated.personaSkipped,
+      activePersonaId: updated.activePersonaId ?? syncedActivePersonaId,
       updatedAt: updated.updatedAt,
     };
   }
 
   async getCreatorContext(actor: ResolvedActor, overrides: CreatorContextRequest = {}): Promise<CreatorContextDTO> {
-    const account = await this.ensureUserAccount(actor);
-    const diagnosis = await this.store.getLatestDiagnosis(actor.uid).catch(() => null);
-    return toCreatorContextDTO(account, diagnosis, overrides);
+    const baseAccount = await this.ensureUserAccount(actor);
+    const [diagnosis, resolved] = await Promise.all([
+      this.store.getLatestDiagnosis(actor.uid).catch(() => null),
+      this.loadOrMaterializePersonas(actor, baseAccount, { allowSchemaFallback: true }),
+    ]);
+
+    const availablePersonas = resolved.ready
+      ? resolved.items.map((item) => ({
+          id: item.id,
+          name: item.name,
+          isDefault: item.isDefault,
+          isActive: item.id === resolved.activePersonaId,
+        }))
+      : [];
+
+    const explicitId = overrides.personaId?.trim();
+    if (explicitId) {
+      const target = await this.store.getCreatorPersonaById(explicitId);
+      if (!target) {
+        throw new MemberCError(404, "PERSONA_NOT_FOUND", "指定的创作人设不存在。");
+      }
+      requireOwner(target.userId, actor, "创作人设");
+      return toCreatorContextDTO(resolved.account, diagnosis, overrides, {
+        persona: target.persona,
+        selectedPersona: {
+          id: target.id,
+          name: target.name,
+          isDefault: target.isDefault,
+          isActive: target.id === resolved.activePersonaId,
+          source: "explicit_param",
+        },
+        availablePersonas,
+      });
+    }
+
+    const activeItem = resolved.items.find((p) => p.id === resolved.activePersonaId) ?? null;
+    const defaultItem = resolved.items.find((p) => p.isDefault) ?? null;
+
+    if (resolved.ready && activeItem) {
+      return toCreatorContextDTO(resolved.account, diagnosis, overrides, {
+        persona: activeItem.persona,
+        selectedPersona: {
+          id: activeItem.id,
+          name: activeItem.name,
+          isDefault: activeItem.isDefault,
+          isActive: true,
+          source: "active",
+        },
+        availablePersonas,
+      });
+    }
+
+    if (resolved.ready && defaultItem) {
+      return toCreatorContextDTO(resolved.account, diagnosis, overrides, {
+        persona: defaultItem.persona,
+        selectedPersona: {
+          id: defaultItem.id,
+          name: defaultItem.name,
+          isDefault: true,
+          isActive: false,
+          source: "default",
+        },
+        availablePersonas,
+      });
+    }
+
+    if (hasNonEmptyPersona(resolved.account.persona)) {
+      return toCreatorContextDTO(resolved.account, diagnosis, overrides, {
+        persona: resolved.account.persona,
+        selectedPersona: {
+          id: null,
+          name: "默认创作人设",
+          isDefault: true,
+          isActive: true,
+          source: "legacy_single",
+        },
+        availablePersonas,
+      });
+    }
+
+    return toCreatorContextDTO(resolved.account, diagnosis, overrides, {
+      persona: DEFAULT_CREATOR_PERSONA,
+      selectedPersona: {
+        id: null,
+        name: null,
+        isDefault: false,
+        isActive: false,
+        source: "empty_default",
+      },
+      availablePersonas,
+    });
   }
 
   // ------------------------------------------------------------------
@@ -1636,5 +2209,500 @@ export class MemberCService {
         : 0;
 
     return { markedCount };
+  }
+
+  // ------------------------------------------------------------------
+  // C10：个人作品统计 & 管理员运营看板
+  // ------------------------------------------------------------------
+  async getMyWorksStats(
+    actor: ResolvedActor,
+    options: { range?: string | null; postId?: string | null } = {},
+  ): Promise<PersonalWorksStatsDTO> {
+    const rangeResult = parseAnalyticsRange(options.range);
+    if (!rangeResult.ok) {
+      throw new MemberCError(400, "INVALID_RANGE", "时间范围参数无效，仅支持 7d、30d、90d 或 all。");
+    }
+    const range = rangeResult.range;
+
+    const allUserPosts = (await this.store.listPosts({ uid: actor.uid, limit: 1000 })).filter(
+      (p) => p.status !== "deleted",
+    );
+
+    const selectedPostId = options.postId?.trim() || null;
+    let scopedPosts = allUserPosts;
+    if (selectedPostId) {
+      const targetPost = await this.store.getPostById(selectedPostId);
+      if (!targetPost || targetPost.status === "deleted") {
+        throw new MemberCError(404, "POST_NOT_FOUND", "作品不存在或已删除。");
+      }
+      requireOwner(targetPost.uid, actor, "作品统计");
+      scopedPosts = [targetPost];
+    }
+
+    const scopedPostIds = scopedPosts.map((p) => p.id);
+    const [events, likes, allComments, favorites] = await Promise.all([
+      this.store.listEngagementEvents({ postIds: scopedPostIds }),
+      this.store.listLikesForPosts(scopedPostIds),
+      this.store.listCommentsForPosts(scopedPostIds),
+      this.store.listFavoritesForPosts(scopedPostIds),
+    ]);
+    const publishedComments = allComments.filter((c) => c.status === "published");
+
+    const now = new Date();
+    const bounds = computeWindowBounds(range, now);
+    const dayKeys =
+      range === "all"
+        ? resolveAllRangeDayKeys(
+            [
+              ...scopedPosts.map((p) => p.createdAt),
+              ...events.map((e) => e.createdAt),
+              ...likes.map((l) => l.createdAt),
+              ...publishedComments.map((c) => c.createdAt),
+              ...favorites.map((f) => f.createdAt),
+            ],
+            now.toISOString().slice(0, 10),
+          )
+        : bounds.dayKeys;
+
+    const bucketMap = new Map<
+      string,
+      {
+        date: string;
+        views: number;
+        likes: number;
+        comments: number;
+        favorites: number;
+        recreations: number;
+        postsCreated: number;
+      }
+    >();
+    for (const key of dayKeys) {
+      bucketMap.set(key, {
+        date: key,
+        views: 0,
+        likes: 0,
+        comments: 0,
+        favorites: 0,
+        recreations: 0,
+        postsCreated: 0,
+      });
+    }
+
+    const perPostAllTime = new Map<
+      string,
+      { views: number; likes: number; comments: number; favorites: number; recreations: number }
+    >();
+    const perPostRange = new Map<
+      string,
+      { views: number; likes: number; comments: number; favorites: number; recreations: number }
+    >();
+    for (const p of scopedPosts) {
+      perPostAllTime.set(p.id, { views: 0, likes: 0, comments: 0, favorites: 0, recreations: 0 });
+      perPostRange.set(p.id, { views: 0, likes: 0, comments: 0, favorites: 0, recreations: 0 });
+      if (isWithinWindow(p.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        const bucket = bucketMap.get(p.createdAt.slice(0, 10));
+        if (bucket) bucket.postsCreated += 1;
+      }
+    }
+
+    const summary = {
+      postCount: scopedPosts.length,
+      publishedCount: scopedPosts.filter((p) => p.status === "published").length,
+      pendingCount: scopedPosts.filter((p) => p.status === "pending_review").length,
+      rejectedCount: scopedPosts.filter((p) => p.status === "rejected").length,
+      hiddenCount: scopedPosts.filter((p) => p.status === "hidden").length,
+      removedCount: scopedPosts.filter((p) => p.status === "removed").length,
+      views: 0,
+      likes: 0,
+      comments: 0,
+      favorites: 0,
+      recreations: 0,
+    };
+    const allTimeTotals = {
+      views: 0,
+      likes: 0,
+      comments: 0,
+      favorites: 0,
+      recreations: 0,
+    };
+
+    const recordMetric = (
+      postId: string,
+      createdAt: string,
+      metric: "views" | "likes" | "comments" | "favorites" | "recreations",
+    ) => {
+      const allStats = perPostAllTime.get(postId);
+      if (allStats) allStats[metric] += 1;
+      allTimeTotals[metric] += 1;
+
+      if (isWithinWindow(createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        const rangeStats = perPostRange.get(postId);
+        if (rangeStats) rangeStats[metric] += 1;
+        summary[metric] += 1;
+        const bucket = bucketMap.get(createdAt.slice(0, 10));
+        if (bucket) bucket[metric] += 1;
+      }
+    };
+
+    for (const ev of events) {
+      recordMetric(ev.postId, ev.createdAt, ev.eventType === "view" ? "views" : "recreations");
+    }
+    for (const like of likes) {
+      recordMetric(like.postId, like.createdAt, "likes");
+    }
+    for (const comment of publishedComments) {
+      recordMetric(comment.postId, comment.createdAt, "comments");
+    }
+    for (const fav of favorites) {
+      recordMetric(fav.postId, fav.createdAt, "favorites");
+    }
+
+    const crossModuleMetrics: UnavailableMetricDTO[] = [
+      {
+        key: "wardrobe_recreation_conversion",
+        label: "衣橱复刻穿搭转化率（成员 A）",
+        ownerMember: "A",
+        available: false,
+        status: "unavailable",
+        value: null,
+        reason: "成员 A 尚未接入跨模块复刻完成率与衣橱单品搭配回传，暂显示不可用。",
+        contractRef: "docs/member-c/02-api-contract.md#recreation",
+      },
+      {
+        key: "ai_creation_generation",
+        label: "AI 创作生图转化与草稿曝光比（成员 B）",
+        ownerMember: "B",
+        available: false,
+        status: "unavailable",
+        value: null,
+        reason: "成员 B AI 创作草稿箱与生图统计接口尚未接入，暂显示不可用。",
+        contractRef: "docs/member-c/02-api-contract.md#creator-context",
+      },
+      {
+        key: "external_distribution_reach",
+        label: "外部渠道分发曝光与回流（成员 D）",
+        ownerMember: "D",
+        available: false,
+        status: "unavailable",
+        value: null,
+        reason: "成员 D 外部社交渠道分发与回流统计尚未接入，暂显示不可用。",
+        contractRef: "docs/member-c/02-api-contract.md#c10-placeholders",
+      },
+    ];
+
+    return {
+      range,
+      rangeLabel: RANGE_LABELS[range],
+      windowStart: bounds.windowStart,
+      windowEnd: bounds.windowEnd,
+      selectedPostId,
+      summary,
+      allTimeTotals,
+      trend: Array.from(bucketMap.values()),
+      posts: scopedPosts.map((p) => ({
+        id: p.id,
+        title: p.title || p.content.slice(0, 32) || "未命名作品",
+        status: p.status,
+        isAiGenerated: p.isAiGenerated,
+        allowRecreation: p.allowRecreation,
+        createdAt: p.createdAt,
+        publishedAt: p.publishedAt,
+        rangeStats: perPostRange.get(p.id) ?? { views: 0, likes: 0, comments: 0, favorites: 0, recreations: 0 },
+        allTimeStats: perPostAllTime.get(p.id) ?? { views: 0, likes: 0, comments: 0, favorites: 0, recreations: 0 },
+      })),
+      availablePostsFilter: allUserPosts.map((p) => ({
+        id: p.id,
+        title: p.title || p.content.slice(0, 32) || "未命名作品",
+        status: p.status,
+      })),
+      definitions: {
+        views: "统计 cs_engagement_events(event_type='view') 去重浏览记录（不含作者本人自刷），按事件 created_at 归入时间窗。",
+        likes: "统计 cs_post_likes 实时有效点赞记录（取消点赞后立即移除），按点赞 created_at 归入时间窗。",
+        comments: "仅统计 cs_post_comments(status='published') 有效评论（不含作者删除或审核移除的评论）。",
+        favorites: "统计 cs_post_favorites 实时有效收藏记录（取消收藏后立即移除），更新分类备注不重置首次收藏时间。",
+        recreations: "统计 cs_engagement_events(event_type='recreation_confirmed') 确认复刻记录。",
+      },
+      crossModuleMetrics,
+    };
+  }
+
+  async getAdminOperationsAnalytics(
+    actor: ResolvedActor,
+    options: { range?: string | null } = {},
+  ): Promise<AdminOperationsAnalyticsDTO> {
+    requireAdminRole(actor);
+
+    const rangeResult = parseAnalyticsRange(options.range);
+    if (!rangeResult.ok) {
+      throw new MemberCError(400, "INVALID_RANGE", "时间范围参数无效，仅支持 7d、30d、90d 或 all。");
+    }
+    const range = rangeResult.range;
+
+    const [users, allPosts, likes, allComments, favorites, events, follows, reports, appeals, actions] =
+      await Promise.all([
+        this.store.listUsers(),
+        this.store.listPosts({ limit: 1000 }),
+        this.store.listLikesForPosts(),
+        this.store.listCommentsForPosts(),
+        this.store.listFavoritesForPosts(),
+        this.store.listEngagementEvents(),
+        this.store.listAllFollows(),
+        this.store.listReports(),
+        this.store.listAppeals(),
+        this.store.listModerationActions(500),
+      ]);
+
+    const nonDeletedPosts = allPosts.filter((p) => p.status !== "deleted");
+    const publishedComments = allComments.filter((c) => c.status === "published");
+
+    const now = new Date();
+    const bounds = computeWindowBounds(range, now);
+    const dayKeys =
+      range === "all"
+        ? resolveAllRangeDayKeys(
+            [
+              ...users.map((u) => u.createdAt),
+              ...nonDeletedPosts.map((p) => p.createdAt),
+              ...likes.map((l) => l.createdAt),
+              ...publishedComments.map((c) => c.createdAt),
+              ...favorites.map((f) => f.createdAt),
+              ...events.map((e) => e.createdAt),
+              ...actions.map((a) => a.createdAt),
+            ],
+            now.toISOString().slice(0, 10),
+          )
+        : bounds.dayKeys;
+
+    const trendMap = new Map<
+      string,
+      {
+        date: string;
+        newUsers: number;
+        newPosts: number;
+        views: number;
+        likes: number;
+        comments: number;
+        favorites: number;
+        recreations: number;
+        moderationActions: number;
+      }
+    >();
+    for (const key of dayKeys) {
+      trendMap.set(key, {
+        date: key,
+        newUsers: 0,
+        newPosts: 0,
+        views: 0,
+        likes: 0,
+        comments: 0,
+        favorites: 0,
+        recreations: 0,
+        moderationActions: 0,
+      });
+    }
+
+    const activeUidsInRange = new Set<string>();
+    const roleDistribution = { user: 0, moderator: 0, admin: 0 };
+    let newUsersInRange = 0;
+
+    for (const u of users) {
+      roleDistribution[u.role] += 1;
+      if (isWithinWindow(u.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        newUsersInRange += 1;
+        const bucket = trendMap.get(u.createdAt.slice(0, 10));
+        if (bucket) bucket.newUsers += 1;
+      }
+    }
+
+    let newPostsInRange = 0;
+    let publishedInRange = 0;
+    let aiGeneratedInRange = 0;
+    for (const p of nonDeletedPosts) {
+      if (isWithinWindow(p.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        newPostsInRange += 1;
+        activeUidsInRange.add(p.uid);
+        if (p.isAiGenerated) aiGeneratedInRange += 1;
+        const bucket = trendMap.get(p.createdAt.slice(0, 10));
+        if (bucket) bucket.newPosts += 1;
+      }
+      if (p.status === "published" && isWithinWindow(p.publishedAt ?? p.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        publishedInRange += 1;
+      }
+    }
+
+    const inRangeEngagement = {
+      views: 0,
+      likes: 0,
+      comments: 0,
+      favorites: 0,
+      recreations: 0,
+      follows: 0,
+    };
+    const allTimeEngagement = {
+      views: 0,
+      likes: likes.length,
+      comments: publishedComments.length,
+      favorites: favorites.length,
+      recreations: 0,
+      follows: follows.length,
+    };
+
+    for (const ev of events) {
+      const isView = ev.eventType === "view";
+      if (isView) allTimeEngagement.views += 1;
+      else allTimeEngagement.recreations += 1;
+
+      if (isWithinWindow(ev.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        if (ev.actorUid) activeUidsInRange.add(ev.actorUid);
+        if (isView) inRangeEngagement.views += 1;
+        else inRangeEngagement.recreations += 1;
+        const bucket = trendMap.get(ev.createdAt.slice(0, 10));
+        if (bucket) {
+          if (isView) bucket.views += 1;
+          else bucket.recreations += 1;
+        }
+      }
+    }
+
+    for (const like of likes) {
+      if (isWithinWindow(like.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        activeUidsInRange.add(like.uid);
+        inRangeEngagement.likes += 1;
+        const bucket = trendMap.get(like.createdAt.slice(0, 10));
+        if (bucket) bucket.likes += 1;
+      }
+    }
+
+    for (const comment of publishedComments) {
+      if (isWithinWindow(comment.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        activeUidsInRange.add(comment.uid);
+        inRangeEngagement.comments += 1;
+        const bucket = trendMap.get(comment.createdAt.slice(0, 10));
+        if (bucket) bucket.comments += 1;
+      }
+    }
+
+    for (const fav of favorites) {
+      if (isWithinWindow(fav.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        activeUidsInRange.add(fav.uid);
+        inRangeEngagement.favorites += 1;
+        const bucket = trendMap.get(fav.createdAt.slice(0, 10));
+        if (bucket) bucket.favorites += 1;
+      }
+    }
+
+    for (const follow of follows) {
+      if (isWithinWindow(follow.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        activeUidsInRange.add(follow.followerUid);
+        inRangeEngagement.follows += 1;
+      }
+    }
+
+    const actionBreakdownInRange: Record<string, number> = {};
+    let moderationActionsInRange = 0;
+    for (const act of actions) {
+      if (isWithinWindow(act.createdAt, bounds.windowStartMs, bounds.windowEndMs)) {
+        moderationActionsInRange += 1;
+        actionBreakdownInRange[act.action] = (actionBreakdownInRange[act.action] ?? 0) + 1;
+        const bucket = trendMap.get(act.createdAt.slice(0, 10));
+        if (bucket) bucket.moderationActions += 1;
+      }
+    }
+
+    const unavailableModules: UnavailableMetricDTO[] = [
+      {
+        key: "member_a_wardrobe_recreation",
+        label: "成员 A 衣橱搭配与复刻闭环统计",
+        ownerMember: "A",
+        available: false,
+        status: "unavailable",
+        value: null,
+        reason: "成员 A 跨模块统计聚合接口尚未接入（仅存在单用户计数读取），本看板不使用估算值替代。",
+        contractRef: "docs/member-c/02-api-contract.md#recreation",
+      },
+      {
+        key: "member_b_ai_creation",
+        label: "成员 B AI 创作生图与草稿转化统计",
+        ownerMember: "B",
+        available: false,
+        status: "unavailable",
+        value: null,
+        reason: "成员 B AI 创作工作室指标尚未接入，本看板仅统计社区内已投稿的 isAiGenerated 作品。",
+        contractRef: "docs/member-c/02-api-contract.md#creator-context",
+      },
+      {
+        key: "member_d_external_channels",
+        label: "成员 D 外部渠道分发与账号绑定统计",
+        ownerMember: "D",
+        available: false,
+        status: "unavailable",
+        value: null,
+        reason: "成员 D 外部 OAuth 授权与跨平台发布统计尚未接入，不可用。",
+        contractRef: "docs/member-c/02-api-contract.md#c10-placeholders",
+      },
+      {
+        key: "global_login_dau",
+        label: "全站登录 DAU / 留存率",
+        ownerMember: "D",
+        available: false,
+        status: "unavailable",
+        value: null,
+        reason: "全局登录审计流（CloudBase Auth DAU）尚未接入；上方「站内行为去重用户数」仅统计 C 域发帖/互动行为。",
+        contractRef: "docs/member-c/09-c10-independent-report.md",
+      },
+    ];
+
+    return {
+      range,
+      rangeLabel: RANGE_LABELS[range],
+      windowStart: bounds.windowStart,
+      windowEnd: bounds.windowEnd,
+      generatedAt: now.toISOString(),
+      userSummary: {
+        totalUsers: users.length,
+        newUsersInRange,
+        activeIntraSiteUsersInRange: activeUidsInRange.size,
+        roleDistribution,
+      },
+      postSummary: {
+        totalNonDeleted: nonDeletedPosts.length,
+        newPostsInRange,
+        publishedTotal: nonDeletedPosts.filter((p) => p.status === "published").length,
+        publishedInRange,
+        pendingReview: nonDeletedPosts.filter((p) => p.status === "pending_review").length,
+        rejected: nonDeletedPosts.filter((p) => p.status === "rejected").length,
+        hidden: nonDeletedPosts.filter((p) => p.status === "hidden").length,
+        removed: nonDeletedPosts.filter((p) => p.status === "removed").length,
+        aiGeneratedTotal: nonDeletedPosts.filter((p) => p.isAiGenerated).length,
+        aiGeneratedInRange,
+      },
+      engagementSummary: {
+        inRange: inRangeEngagement,
+        allTime: allTimeEngagement,
+      },
+      governanceSummary: {
+        pendingPosts: nonDeletedPosts.filter((p) => p.status === "pending_review").length,
+        openReports: reports.filter((r) => r.status === "open").length,
+        resolvedReportsInRange: reports.filter(
+          (r) => r.status !== "open" && isWithinWindow(r.resolvedAt ?? r.createdAt, bounds.windowStartMs, bounds.windowEndMs),
+        ).length,
+        totalReportsInRange: reports.filter((r) => isWithinWindow(r.createdAt, bounds.windowStartMs, bounds.windowEndMs)).length,
+        openAppeals: appeals.filter((a) => a.status === "open").length,
+        resolvedAppealsInRange: appeals.filter(
+          (a) => a.status !== "open" && isWithinWindow(a.resolvedAt ?? a.createdAt, bounds.windowStartMs, bounds.windowEndMs),
+        ).length,
+        totalAppealsInRange: appeals.filter((a) => isWithinWindow(a.createdAt, bounds.windowStartMs, bounds.windowEndMs)).length,
+        moderationActionsInRange,
+        actionBreakdownInRange,
+      },
+      trend: Array.from(trendMap.values()),
+      dataSources: {
+        users: "cs_users（注册与角色分布；不包含未接入的 CloudBase 全局登录流水）",
+        posts: "cs_community_posts（非 deleted 状态作品及站内 isAiGenerated 标注）",
+        engagement: "cs_engagement_events + cs_post_likes + cs_post_comments(published) + cs_post_favorites + cs_user_follows",
+        governance: "cs_community_reports + cs_moderation_appeals + cs_moderation_actions",
+      },
+      unavailableModules,
+    };
   }
 }

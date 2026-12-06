@@ -1,16 +1,19 @@
 "use client";
 
 import type {
+  AnalyticsTimeRange,
   AppealRecord,
   BlockRecord,
   CommunityFeedQuery,
   CreatorPersona,
+  CreatorPersonaItemDTO,
   FavoriteDTO,
   FollowRecord,
   ModerationActionRecord,
   NotificationRecord,
   OutfitSnapshotItem,
   PersonalCenterDashboardDTO,
+  PersonalWorksStatsDTO,
   PostMediaItem,
   PostSourceType,
   PrivacySettings,
@@ -69,6 +72,20 @@ export interface PersonaPayload {
   onboardingCompleted: boolean;
   multiPersonaSupported: boolean;
   c10Status: string;
+  activePersonaId?: string | null;
+  defaultPersonaId?: string | null;
+  personas?: CreatorPersonaItemDTO[];
+}
+
+export interface MyPersonasOverview {
+  aestheticArchive: PersonaPayload["aestheticArchive"];
+  personas: CreatorPersonaItemDTO[];
+  activePersonaId: string | null;
+  defaultPersonaId: string | null;
+  privacySettings: PrivacySettings;
+  personaSkipped: boolean;
+  multiPersonaStorageReady: boolean;
+  maxPersonas: number;
 }
 
 export async function fetchMyPersona(): Promise<PersonaPayload> {
@@ -379,4 +396,77 @@ export async function fetchMyNotifications() {
 
 export async function markNotificationsRead(payload: { notificationIds?: string[]; markAll?: boolean }) {
   return postJson<{ success: boolean; markedCount: number }>("/api/me/notifications/read", payload);
+}
+
+export async function fetchMyWorksStats(options: { range?: AnalyticsTimeRange; postId?: string } = {}) {
+  const params = new URLSearchParams();
+  if (options.range) params.set("range", options.range);
+  if (options.postId) params.set("postId", options.postId);
+  const qs = params.toString();
+  const res = await apiJson<{ success: boolean; stats: PersonalWorksStatsDTO }>(
+    `/api/me/stats${qs ? `?${qs}` : ""}`,
+  );
+  return res.stats;
+}
+
+export async function fetchMyPersonas(): Promise<MyPersonasOverview> {
+  return apiJson<MyPersonasOverview>("/api/me/personas");
+}
+
+export async function createMyPersona(payload: {
+  name: string;
+  description?: string;
+  persona: Partial<CreatorPersona>;
+  isDefault?: boolean;
+  setActive?: boolean;
+}) {
+  return postJson<{
+    success: boolean;
+    persona: CreatorPersonaItemDTO;
+    activePersonaId: string | null;
+    defaultPersonaId: string | null;
+  }>("/api/me/personas", payload);
+}
+
+export async function updateMyPersona(
+  id: string,
+  payload: {
+    name?: string;
+    description?: string;
+    persona?: Partial<CreatorPersona>;
+    isDefault?: boolean;
+    setActive?: boolean;
+  },
+) {
+  return patchJson<{
+    success: boolean;
+    persona: CreatorPersonaItemDTO;
+    activePersonaId: string | null;
+  }>(`/api/me/personas/${encodeURIComponent(id)}`, payload);
+}
+
+export async function deleteMyPersona(id: string) {
+  return deleteJson<{
+    success: boolean;
+    deletedId: string;
+    remainingCount: number;
+    activePersonaId: string | null;
+    defaultPersonaId: string | null;
+  }>(`/api/me/personas/${encodeURIComponent(id)}`);
+}
+
+export async function selectMyPersona(id: string) {
+  return postJson<{
+    success: boolean;
+    persona: CreatorPersonaItemDTO;
+    activePersonaId: string;
+  }>(`/api/me/personas/${encodeURIComponent(id)}/select`, {});
+}
+
+export async function setDefaultMyPersona(id: string) {
+  return postJson<{
+    success: boolean;
+    persona: CreatorPersonaItemDTO;
+    defaultPersonaId: string;
+  }>(`/api/me/personas/${encodeURIComponent(id)}/default`, {});
 }

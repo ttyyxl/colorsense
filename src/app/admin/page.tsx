@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
+  BarChart3,
   CheckCircle2,
   ClipboardList,
   ExternalLink,
@@ -34,16 +35,24 @@ import {
   adminReviewPost,
   changeAdminPassword,
   fetchAdminAccounts,
+  fetchAdminAnalytics,
   fetchAdminModerationOverview,
   fetchAdminSession,
   setAdminAccountActive,
   type AdminModerationOverview,
 } from "@/lib/client/admin";
 import { clearAdminSessionState, setAdminSessionVerified } from "@/lib/client/admin-session-store";
-import type { AdminAccountPublicDTO, AdminSessionDTO, PublicPostDTO } from "@/lib/member-c/types";
+import type {
+  AdminAccountPublicDTO,
+  AdminOperationsAnalyticsDTO,
+  AdminSessionDTO,
+  AnalyticsTimeRange,
+  PublicPostDTO,
+} from "@/lib/member-c/types";
 
 type AdminSection =
   | "overview"
+  | "analytics"
   | "pending"
   | "posts"
   | "reports"
@@ -51,6 +60,34 @@ type AdminSection =
   | "logs"
   | "accounts"
   | "profile";
+
+type AdminTrendMetric =
+  | "newUsers"
+  | "newPosts"
+  | "views"
+  | "likes"
+  | "comments"
+  | "favorites"
+  | "recreations"
+  | "moderationActions";
+
+const ANALYTICS_RANGES: Array<{ key: AnalyticsTimeRange; label: string }> = [
+  { key: "7d", label: "近 7 天" },
+  { key: "30d", label: "近 30 天" },
+  { key: "90d", label: "近 90 天" },
+  { key: "all", label: "全部" },
+];
+
+const ADMIN_TREND_METRICS: Array<{ key: AdminTrendMetric; label: string }> = [
+  { key: "views", label: "浏览" },
+  { key: "likes", label: "点赞" },
+  { key: "comments", label: "评论" },
+  { key: "favorites", label: "收藏" },
+  { key: "recreations", label: "复刻" },
+  { key: "newPosts", label: "新增作品" },
+  { key: "newUsers", label: "新增用户" },
+  { key: "moderationActions", label: "治理操作" },
+];
 
 type PostSubFilter = "published" | "rejected" | "removed" | "flagged";
 type LogTargetFilter = "all" | "post" | "report" | "appeal";
@@ -68,6 +105,10 @@ const SECTION_META: Record<AdminSection, { title: string; subtitle: string }> = 
   overview: {
     title: "工作台概览",
     subtitle: "基于 CloudBase 实时数据的社区内容审核、举报申诉与治理总览。",
+  },
+  analytics: {
+    title: "运营看板",
+    subtitle: "仅超级管理员可查看的全站社区增长、互动趋势、治理审计分布与跨模块接入状态。",
   },
   pending: {
     title: "内容审核",
@@ -117,6 +158,13 @@ export default function AdminConsolePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  // C10 Admin Analytics
+  const [analyticsRange, setAnalyticsRange] = useState<AnalyticsTimeRange>("30d");
+  const [analyticsTrendMetric, setAnalyticsTrendMetric] = useState<AdminTrendMetric>("views");
+  const [analytics, setAnalytics] = useState<AdminOperationsAnalyticsDTO | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState("");
+
   // Change password form
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -130,6 +178,7 @@ export default function AdminConsolePage() {
     const tab = new URLSearchParams(window.location.search).get("tab");
     if (
       tab === "overview" ||
+      tab === "analytics" ||
       tab === "pending" ||
       tab === "posts" ||
       tab === "reports" ||
@@ -204,9 +253,28 @@ export default function AdminConsolePage() {
     }
   }, [router]);
 
+  const loadAnalytics = useCallback(async (range: AnalyticsTimeRange) => {
+    setAnalyticsLoading(true);
+    setAnalyticsError("");
+    try {
+      const data = await fetchAdminAnalytics(range);
+      setAnalytics(data);
+    } catch (err) {
+      setAnalyticsError(err instanceof Error ? err.message : "运营看板数据加载失败");
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (activeTab === "analytics" && session?.role === "admin") {
+      void loadAnalytics(analyticsRange);
+    }
+  }, [activeTab, analyticsRange, loadAnalytics, session?.role]);
 
   async function handleLogout() {
     await adminLogout().catch(() => undefined);
@@ -373,6 +441,13 @@ export default function AdminConsolePage() {
         label: "工作台概览",
         group: "overview",
         icon: <LayoutDashboard className="h-4 w-4" aria-hidden="true" />,
+      },
+      {
+        id: "analytics",
+        label: "运营看板",
+        group: "overview",
+        icon: <BarChart3 className="h-4 w-4" aria-hidden="true" />,
+        adminOnly: true,
       },
       {
         id: "pending",
@@ -1063,6 +1138,266 @@ export default function AdminConsolePage() {
                 )}
               </div>
             </section>
+          )}
+
+          {/* Admin Operations Analytics (Admin Only + 403 Guard for Moderator) */}
+          {activeTab === "analytics" && (
+            isSuperAdmin ? (
+              <div className="space-y-5">
+                <section className="glass-card-strong rounded-[26px] p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="flex items-center gap-2 text-base font-bold text-[#181698]">
+                        <BarChart3 className="h-4 w-4 text-[#578af4]" />
+                        全站运营看板（实时聚合 · 仅超级管理员）
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[#667694]">
+                        时间窗内所有趋势分桶之和与下方汇总严格对账；未接入的跨模块统计明确标记为不可用。
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap gap-1">
+                        {ANALYTICS_RANGES.map((r) => (
+                          <button
+                            key={r.key}
+                            type="button"
+                            onClick={() => setAnalyticsRange(r.key)}
+                            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                              analyticsRange === r.key
+                                ? "bg-[#181698] text-white"
+                                : "border border-[#81bfe9]/30 bg-white/80 text-[#667694] hover:text-[#181698]"
+                            }`}
+                          >
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={analyticsLoading}
+                        onClick={() => void loadAnalytics(analyticsRange)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#81bfe9]/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#181698] hover:bg-[#eef6ff]"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${analyticsLoading ? "animate-spin" : ""}`} />
+                        刷新看板
+                      </button>
+                    </div>
+                  </div>
+
+                  {analyticsError && (
+                    <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+                      {analyticsError}
+                    </div>
+                  )}
+
+                  {analyticsLoading && !analytics ? (
+                    <div className="mt-4 h-44 animate-pulse rounded-2xl bg-[#eef6ff]/60" />
+                  ) : analytics ? (
+                    <>
+                      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="rounded-2xl border border-[#81bfe9]/24 bg-[#eef6ff]/70 p-4">
+                          <p className="text-xs font-semibold text-[#667694]">站内注册用户 / 窗口新增</p>
+                          <p className="mt-1 text-2xl font-bold text-[#181698]">
+                            {analytics.userSummary.totalUsers}
+                            <span className="ml-2 text-xs font-semibold text-[#578af4]">
+                              +{analytics.userSummary.newUsersInRange} ({analytics.rangeLabel})
+                            </span>
+                          </p>
+                          <p className="mt-1 text-[11px] text-[#667694]">
+                            窗口内站内行为去重用户：{analytics.userSummary.activeIntraSiteUsersInRange} 人
+                          </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#81bfe9]/24 bg-[#eef6ff]/70 p-4">
+                          <p className="text-xs font-semibold text-[#667694]">站内作品（非删除）/ AI 标记</p>
+                          <p className="mt-1 text-2xl font-bold text-[#181698]">
+                            {analytics.postSummary.totalNonDeleted}
+                            <span className="ml-2 text-xs font-semibold text-[#578af4]">
+                              +{analytics.postSummary.newPostsInRange} ({analytics.rangeLabel})
+                            </span>
+                          </p>
+                          <p className="mt-1 text-[11px] text-[#667694]">
+                            公开 {analytics.postSummary.publishedTotal} · 待审 {analytics.postSummary.pendingReview} · AI{" "}
+                            {analytics.postSummary.aiGeneratedTotal}
+                          </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#81bfe9]/24 bg-[#eef6ff]/70 p-4">
+                          <p className="text-xs font-semibold text-[#667694]">窗口期互动总量</p>
+                          <p className="mt-1 text-2xl font-bold text-[#181698]">
+                            {analytics.engagementSummary.inRange.views +
+                              analytics.engagementSummary.inRange.likes +
+                              analytics.engagementSummary.inRange.comments +
+                              analytics.engagementSummary.inRange.favorites +
+                              analytics.engagementSummary.inRange.recreations}
+                          </p>
+                          <p className="mt-1 text-[11px] text-[#667694]">
+                            浏览 {analytics.engagementSummary.inRange.views} · 赞{" "}
+                            {analytics.engagementSummary.inRange.likes} · 评{" "}
+                            {analytics.engagementSummary.inRange.comments} · 藏{" "}
+                            {analytics.engagementSummary.inRange.favorites} · 复刻{" "}
+                            {analytics.engagementSummary.inRange.recreations}
+                          </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-[#81bfe9]/24 bg-[#eef6ff]/70 p-4">
+                          <p className="text-xs font-semibold text-[#667694]">治理与风控工作量</p>
+                          <p className="mt-1 text-2xl font-bold text-[#181698]">
+                            {analytics.governanceSummary.moderationActionsInRange}
+                            <span className="ml-1.5 text-xs font-medium text-[#667694]">次操作</span>
+                          </p>
+                          <p className="mt-1 text-[11px] text-[#667694]">
+                            待审 {analytics.governanceSummary.pendingPosts} · 待处理举报{" "}
+                            {analytics.governanceSummary.openReports} · 待处理申诉{" "}
+                            {analytics.governanceSummary.openAppeals}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Trend Visualization */}
+                      <div className="mt-5 rounded-2xl border border-[#81bfe9]/24 bg-white/85 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-xs font-bold text-[#181698]">
+                              运营趋势（{analytics.rangeLabel}）
+                            </h3>
+                            <p className="text-[11px] text-[#8f9bb2]">
+                              展示真实数据库记录时间分布，无模拟补零或跨模块伪造值
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {ADMIN_TREND_METRICS.map((m) => (
+                              <button
+                                key={m.key}
+                                type="button"
+                                onClick={() => setAnalyticsTrendMetric(m.key)}
+                                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                                  analyticsTrendMetric === m.key
+                                    ? "bg-[#578af4] text-white"
+                                    : "bg-[#eef6ff] text-[#667694] hover:text-[#181698]"
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {(() => {
+                          const points = analytics.trend;
+                          const maxVal = Math.max(1, ...points.map((pt) => pt[analyticsTrendMetric]));
+                          return (
+                            <div className="mt-4">
+                              <div className="flex h-32 items-end gap-1 overflow-x-auto pb-1">
+                                {points.map((pt) => {
+                                  const val = pt[analyticsTrendMetric];
+                                  const pct = val > 0 ? Math.max(8, Math.round((val / maxVal) * 100)) : 3;
+                                  return (
+                                    <div
+                                      key={pt.date}
+                                      title={`${pt.date}: ${val}`}
+                                      className="group flex min-w-[10px] flex-1 flex-col items-center justify-end gap-1"
+                                    >
+                                      <span className="text-[9px] font-semibold text-[#578af4] opacity-0 transition group-hover:opacity-100">
+                                        {val}
+                                      </span>
+                                      <div
+                                        style={{ height: `${pct}%` }}
+                                        className={`w-full rounded-t-md transition ${
+                                          val > 0 ? "bg-[#578af4] group-hover:bg-[#181698]" : "bg-[#81bfe9]/25"
+                                        }`}
+                                      />
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              {points.length > 0 && (
+                                <div className="mt-1 flex justify-between text-[10px] text-[#8f9bb2]">
+                                  <span>{points[0].date}</span>
+                                  <span>累计全时段：赞 {analytics.engagementSummary.allTime.likes} / 藏 {analytics.engagementSummary.allTime.favorites} / 关注 {analytics.engagementSummary.allTime.follows}</span>
+                                  <span>{points[points.length - 1].date}</span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+
+                      {/* Data Sources & Role/Action Breakdown */}
+                      <div className="mt-5 grid gap-4 lg:grid-cols-2">
+                        <div className="rounded-2xl border border-[#81bfe9]/24 bg-white/85 p-4">
+                          <h3 className="text-xs font-bold text-[#181698]">账号角色分布与数据源口径</h3>
+                          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                            <span className="rounded-full bg-[#eef6ff] px-3 py-1 font-semibold text-[#181698]">
+                              普通用户：{analytics.userSummary.roleDistribution.user}
+                            </span>
+                            <span className="rounded-full bg-[#eef6ff] px-3 py-1 font-semibold text-[#578af4]">
+                              审核员：{analytics.userSummary.roleDistribution.moderator}
+                            </span>
+                            <span className="rounded-full bg-[#181698] px-3 py-1 font-semibold text-white">
+                              超级管理员：{analytics.userSummary.roleDistribution.admin}
+                            </span>
+                          </div>
+                          <ul className="mt-3 space-y-1.5 text-[11px] leading-relaxed text-[#667694]">
+                            {Object.entries(analytics.dataSources).map(([key, desc]) => (
+                              <li key={key}>
+                                <strong className="text-[#181698]">{key}：</strong>
+                                {desc}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="rounded-2xl border border-amber-200/80 bg-amber-50/75 p-4">
+                          <h3 className="text-xs font-bold text-amber-900">
+                            跨模块与外部数据接入状态（显式不可用）
+                          </h3>
+                          <ul className="mt-2 space-y-2">
+                            {analytics.unavailableModules.map((mod) => (
+                              <li key={mod.key} className="rounded-xl bg-white/85 px-3 py-2 text-[11px]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-[#181698]">
+                                    {mod.label}（{mod.ownerMember}）
+                                  </span>
+                                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                    不可用 / 未接入
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-[#667694]">{mod.reason}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                </section>
+              </div>
+            ) : (
+              <section className="glass-card-strong rounded-[26px] p-8 text-center">
+                <ShieldAlert className="mx-auto h-10 w-10 text-rose-600" />
+                <h2 className="mt-3 text-lg font-bold text-[#181698]">无权访问运营看板（403）</h2>
+                <p className="mt-2 text-xs leading-6 text-[#667694]">
+                  当前账号角色为「内容审核员（moderator）」，运营看板仅对超级管理员（admin）开放；服务端 /api/admin/analytics 同样强制拦截。
+                </p>
+                <div className="mt-4 flex justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectSection("overview")}
+                    className="rounded-xl bg-[#181698] px-4 py-2 text-xs font-semibold text-white hover:bg-[#578af4]"
+                  >
+                    返回工作台概览
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectSection("pending")}
+                    className="rounded-xl border border-[#81bfe9]/30 bg-white px-4 py-2 text-xs font-semibold text-[#181698]"
+                  >
+                    前往内容审核
+                  </button>
+                </div>
+              </section>
+            )
           )}
 
           {/* Admin Accounts Management (Admin Only + 403 Guard for Moderator) */}

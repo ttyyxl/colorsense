@@ -19,7 +19,7 @@
 | **C07** | P1 | 代码与本地测试完成 | `users/[id]/follow/route.ts`, `me/following/route.ts`, `me/notifications/**`, `Navbar.tsx` 未读徽标 | C-T27–28 | 需在测试库建表后完成双账号互动实测 |
 | **C08** | P1 | 代码与本地测试完成 | `ranking.ts` (V2 去中心化阻尼与探索增益), `recreation-events/route.ts`, 帖子详情复刻提示 | C-T29 | 待成员 A 在复刻完成后回传 `/recreation-events` |
 | **C09** | P1 | 代码与本地测试完成 | `tests/member-c-domain.test.ts`, `tests/member-c-api.test.ts`, `tests/member-c-migration.test.ts` | C-T30 | 实库与跨成员真实联调回归待执行 |
-| **C10** | P2 | **待确认排期** | 预留 `cs_users.active_persona_id` 及 `01-implementation.md` 第 4 节设计 | C-T31–32 | 需团队明确需求排期与收益后再进入实现 |
+| **C10** | P2 | **成员 C 独立部分已交付（代码与隔离测试）** | `20261206_member_c_c10_{up,down}.sql`, `api/me/{stats,personas/**}`, `api/admin/analytics`, `api/me/persona/creator-context` v1.1, `/me` 统计 Tab, `/me/persona` 多套人设页, `/admin` 运营看板, `tests/member-c-c10.test.ts` | C-T31–32 | 需用户在 CloudBase 执行 C10 SQL 迁移；A/B/D 跨模块统计与全球登录 DAU 保持显式 `unavailable`，待联调接入 |
 
 ---
 
@@ -57,7 +57,13 @@
 
 ### 2.5 测试与文档
 - `tests/member-c-{domain,api,migration,admin-auth}.test.ts`（新建）
-- `docs/member-c/00-audit.md` ~ `08-admin-auth-guide.md`（新建）
+- `docs/member-c/00-audit.md` ~ `09-c10-independent-report.md`（新增与更新）
+
+### 2.7 第三轮新增：C10 独立开发交付文件
+- 数据库迁移：`db/migrations/20261206_member_c_c10_up.sql`、`db/migrations/20261206_member_c_c10_down.sql`
+- API 路由：`src/app/api/me/stats/route.ts`、`src/app/api/me/personas/{route.ts,[id]/route.ts,[id]/select/route.ts,[id]/default/route.ts}`、`src/app/api/me/persona/creator-context/route.ts`（v1.1 扩展）、`src/app/api/admin/analytics/route.ts`
+- 页面与客户端：`src/app/me/page.tsx`（作品统计 Tab）、`src/app/me/persona/page.tsx`（多套人设管理）、`src/app/admin/page.tsx`（运营看板 `analytics`）、`src/lib/client/{member-c,admin}.ts`
+- 专项测试：`tests/member-c-c10.test.ts`（C-T31 / C-T32）
 
 ### 2.6 第二轮新增：独立管理员认证与管理后台文件
 - 数据库迁移：`db/migrations/20261205_member_c_admin_auth_up.sql`、`db/migrations/20261205_member_c_admin_auth_down.sql`

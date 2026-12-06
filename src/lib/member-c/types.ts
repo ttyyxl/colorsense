@@ -81,11 +81,34 @@ export interface UserAccountRecord {
   legacyRole: string | null;
   onboardingCompleted: boolean;
   personaSkipped: boolean;
+  activePersonaId?: string | null;
   profile: UserStyleProfile | null;
   persona: CreatorPersona | null;
   privacySettings: PrivacySettings;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CreatorPersonaProfile {
+  id: string;
+  userId: string;
+  name: string;
+  description: string;
+  persona: CreatorPersona;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatorPersonaSummaryDTO {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface CreatorPersonaItemDTO extends CreatorPersonaProfile {
+  isActive: boolean;
 }
 
 export interface DiagnosisSnapshot {
@@ -99,6 +122,7 @@ export interface DiagnosisSnapshot {
 }
 
 export interface CreatorContextRequest {
+  personaId?: string;
   overrideStyle?: string;
   overrideTone?: string;
   overridePlatform?: string;
@@ -108,6 +132,13 @@ export interface CreatorContextRequest {
   preserveSkinTone?: boolean;
   noUnauthorizedPortrait?: boolean;
 }
+
+export type CreatorPersonaSource =
+  | "explicit_param"
+  | "active"
+  | "default"
+  | "legacy_single"
+  | "empty_default";
 
 export interface CreatorContextDTO {
   userId: string;
@@ -130,6 +161,15 @@ export interface CreatorContextDTO {
     forbiddenWords: string[];
     publishPlatforms: string[];
   };
+  selectedPersona: {
+    id: string | null;
+    name: string | null;
+    isDefault: boolean;
+    isActive: boolean;
+    source: CreatorPersonaSource;
+  };
+  availablePersonas: CreatorPersonaSummaryDTO[];
+  contractVersion: "1.1";
   effectiveRunConfig: {
     style: string | null;
     tone: string | null;
@@ -561,5 +601,159 @@ export interface AdminSessionDTO {
   nickname: string;
   role: Extract<UserRole, "admin" | "moderator">;
   lastLoginAt: string | null;
+}
+
+export type AnalyticsTimeRange = "7d" | "30d" | "90d" | "all";
+
+export interface UnavailableMetricDTO {
+  key: string;
+  label: string;
+  ownerMember: "A" | "B" | "D" | "ALL";
+  available: false;
+  status: "unavailable";
+  value: null;
+  reason: string;
+  contractRef: string;
+}
+
+export interface PersonalWorksTrendPointDTO {
+  date: string;
+  views: number;
+  likes: number;
+  comments: number;
+  favorites: number;
+  recreations: number;
+  postsCreated: number;
+}
+
+export interface PersonalWorkItemStatsDTO {
+  id: string;
+  title: string;
+  status: PostStatus;
+  isAiGenerated: boolean;
+  allowRecreation: boolean;
+  createdAt: string;
+  publishedAt: string | null;
+  rangeStats: {
+    views: number;
+    likes: number;
+    comments: number;
+    favorites: number;
+    recreations: number;
+  };
+  allTimeStats: {
+    views: number;
+    likes: number;
+    comments: number;
+    favorites: number;
+    recreations: number;
+  };
+}
+
+export interface PersonalWorksStatsDTO {
+  range: AnalyticsTimeRange;
+  rangeLabel: string;
+  windowStart: string | null;
+  windowEnd: string;
+  selectedPostId: string | null;
+  summary: {
+    postCount: number;
+    publishedCount: number;
+    pendingCount: number;
+    rejectedCount: number;
+    hiddenCount: number;
+    removedCount: number;
+    views: number;
+    likes: number;
+    comments: number;
+    favorites: number;
+    recreations: number;
+  };
+  allTimeTotals: {
+    views: number;
+    likes: number;
+    comments: number;
+    favorites: number;
+    recreations: number;
+  };
+  trend: PersonalWorksTrendPointDTO[];
+  posts: PersonalWorkItemStatsDTO[];
+  availablePostsFilter: Array<{ id: string; title: string; status: PostStatus }>;
+  definitions: Record<string, string>;
+  crossModuleMetrics: UnavailableMetricDTO[];
+}
+
+export interface AdminTrendPointDTO {
+  date: string;
+  newUsers: number;
+  newPosts: number;
+  views: number;
+  likes: number;
+  comments: number;
+  favorites: number;
+  recreations: number;
+  moderationActions: number;
+}
+
+export interface AdminOperationsAnalyticsDTO {
+  range: AnalyticsTimeRange;
+  rangeLabel: string;
+  windowStart: string | null;
+  windowEnd: string;
+  generatedAt: string;
+  userSummary: {
+    totalUsers: number;
+    newUsersInRange: number;
+    activeIntraSiteUsersInRange: number;
+    roleDistribution: {
+      user: number;
+      moderator: number;
+      admin: number;
+    };
+  };
+  postSummary: {
+    totalNonDeleted: number;
+    newPostsInRange: number;
+    publishedTotal: number;
+    publishedInRange: number;
+    pendingReview: number;
+    rejected: number;
+    hidden: number;
+    removed: number;
+    aiGeneratedTotal: number;
+    aiGeneratedInRange: number;
+  };
+  engagementSummary: {
+    inRange: {
+      views: number;
+      likes: number;
+      comments: number;
+      favorites: number;
+      recreations: number;
+      follows: number;
+    };
+    allTime: {
+      views: number;
+      likes: number;
+      comments: number;
+      favorites: number;
+      recreations: number;
+      follows: number;
+    };
+  };
+  governanceSummary: {
+    pendingPosts: number;
+    openReports: number;
+    resolvedReportsInRange: number;
+    totalReportsInRange: number;
+    openAppeals: number;
+    resolvedAppealsInRange: number;
+    totalAppealsInRange: number;
+    moderationActionsInRange: number;
+    actionBreakdownInRange: Record<string, number>;
+  };
+  trend: AdminTrendPointDTO[];
+  dataSources: Record<string, string>;
+  unavailableModules: UnavailableMetricDTO[];
 }
 

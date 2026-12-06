@@ -1,17 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, Lock, Save, SkipForward, Sparkles } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Lock,
+  Plus,
+  Save,
+  SkipForward,
+  Sparkles,
+  Star,
+  Trash2,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { FooterGradient } from "@/components/home/FooterGradient";
 import { Navbar } from "@/components/Navbar";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { formatSeasonLabel } from "@/components/community/SeasonLabels";
-import { fetchMyPersona, saveMyPersona, type PersonaPayload } from "@/lib/client/member-c";
+import {
+  createMyPersona,
+  deleteMyPersona,
+  fetchMyPersonas,
+  saveMyPersona,
+  selectMyPersona,
+  setDefaultMyPersona,
+  updateMyPersona,
+  type MyPersonasOverview,
+} from "@/lib/client/member-c";
 import {
   DEFAULT_CREATOR_PERSONA,
   DEFAULT_PRIVACY_SETTINGS,
   type CreatorPersona,
+  type CreatorPersonaItemDTO,
   type PrivacySettings,
   type PublicProfileField,
 } from "@/lib/member-c/types";
@@ -29,6 +50,19 @@ const PUBLIC_FIELD_OPTIONS: Array<{ id: PublicProfileField; label: string }> = [
   { id: "stats", label: "公开作品/粉丝统计" },
 ];
 
+function normalizePersonaForm(raw: Partial<CreatorPersona> | null | undefined): CreatorPersona {
+  return {
+    ...DEFAULT_CREATOR_PERSONA,
+    ...(raw ?? {}),
+    positioning: Array.isArray(raw?.positioning) ? raw.positioning : [],
+    audienceGoals: Array.isArray(raw?.audienceGoals) ? raw.audienceGoals : [],
+    visualPreferences: Array.isArray(raw?.visualPreferences) ? raw.visualPreferences : [],
+    commonWords: Array.isArray(raw?.commonWords) ? raw.commonWords : [],
+    forbiddenWords: Array.isArray(raw?.forbiddenWords) ? raw.forbiddenWords : [],
+    publishPlatforms: Array.isArray(raw?.publishPlatforms) ? raw.publishPlatforms : [],
+  };
+}
+
 export default function PersonaSettingsPage() {
   return (
     <ProtectedRoute>
@@ -38,50 +72,95 @@ export default function PersonaSettingsPage() {
 }
 
 function PersonaContent() {
-  const [data, setData] = useState<PersonaPayload | null>(null);
+  const [overview, setOverview] = useState<MyPersonasOverview | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [isCreateMode, setIsCreateMode] = useState(false);
+
+  const [personaName, setPersonaName] = useState("");
+  const [personaDescription, setPersonaDescription] = useState("");
+  const [setDefaultOnCreate, setSetDefaultOnCreate] = useState(false);
+  const [setActiveOnCreate, setSetActiveOnCreate] = useState(true);
   const [persona, setPersona] = useState<CreatorPersona>(DEFAULT_CREATOR_PERSONA);
-  const [privacy, setPrivacy] = useState<PrivacySettings>(DEFAULT_PRIVACY_SETTINGS);
   const [commonWordsText, setCommonWordsText] = useState("");
   const [forbiddenWordsText, setForbiddenWordsText] = useState("");
 
+  const [privacy, setPrivacy] = useState<PrivacySettings>(DEFAULT_PRIVACY_SETTINGS);
+
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [savingPersona, setSavingPersona] = useState(false);
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  useEffect(() => {
-    void fetchMyPersona()
-      .then((res) => {
-        setData(res);
-        const rawPersona = res.persona ?? DEFAULT_CREATOR_PERSONA;
-        const normalizedPersona: CreatorPersona = {
-          ...DEFAULT_CREATOR_PERSONA,
-          ...rawPersona,
-          positioning: Array.isArray(rawPersona.positioning) ? rawPersona.positioning : [],
-          audienceGoals: Array.isArray(rawPersona.audienceGoals) ? rawPersona.audienceGoals : [],
-          visualPreferences: Array.isArray(rawPersona.visualPreferences) ? rawPersona.visualPreferences : [],
-          commonWords: Array.isArray(rawPersona.commonWords) ? rawPersona.commonWords : [],
-          forbiddenWords: Array.isArray(rawPersona.forbiddenWords) ? rawPersona.forbiddenWords : [],
-          publishPlatforms: Array.isArray(rawPersona.publishPlatforms) ? rawPersona.publishPlatforms : [],
-        };
+  const loadIntoForm = useCallback((item: CreatorPersonaItemDTO | null) => {
+    if (!item) {
+      setSelectedId(null);
+      setIsCreateMode(true);
+      setPersonaName("");
+      setPersonaDescription("");
+      setSetDefaultOnCreate(false);
+      setSetActiveOnCreate(true);
+      setPersona(DEFAULT_CREATOR_PERSONA);
+      setCommonWordsText("");
+      setForbiddenWordsText("");
+      return;
+    }
+    const normalized = normalizePersonaForm(item.persona);
+    setSelectedId(item.id);
+    setIsCreateMode(false);
+    setPersonaName(item.name);
+    setPersonaDescription(item.description || "");
+    setPersona(normalized);
+    setCommonWordsText(normalized.commonWords.join(", "));
+    setForbiddenWordsText(normalized.forbiddenWords.join(", "));
+  }, []);
+
+  const refreshAll = useCallback(
+    async (preferredId?: string | null) => {
+      setLoading(true);
+      setError("");
+      try {
+        const res = await fetchMyPersonas();
+        setOverview(res);
+
         const rawPrivacy = res.privacySettings ?? DEFAULT_PRIVACY_SETTINGS;
-        const normalizedPrivacy: PrivacySettings = {
+        setPrivacy({
           ...DEFAULT_PRIVACY_SETTINGS,
           ...rawPrivacy,
           publicFields: Array.isArray(rawPrivacy.publicFields)
             ? rawPrivacy.publicFields
             : [...DEFAULT_PRIVACY_SETTINGS.publicFields],
-        };
-        setPersona(normalizedPersona);
-        setPrivacy(normalizedPrivacy);
-        setCommonWordsText(normalizedPersona.commonWords.join(", "));
-        setForbiddenWordsText(normalizedPersona.forbiddenWords.join(", "));
-      })
-      .catch((err) => {
+        });
+
+        const target =
+          (preferredId ? res.personas.find((p) => p.id === preferredId) : null) ??
+          res.personas.find((p) => p.id === res.activePersonaId) ??
+          res.personas.find((p) => p.isDefault) ??
+          res.personas[0] ??
+          null;
+
+        if (target) {
+          loadIntoForm(target);
+        } else {
+          loadIntoForm(null);
+        }
+      } catch (err) {
         setError(err instanceof Error ? err.message : "加载人设档案失败");
-      })
-      .finally(() => setLoading(false));
-  }, []);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadIntoForm],
+  );
+
+  useEffect(() => {
+    void refreshAll();
+  }, [refreshAll]);
+
+  const storageReady = overview?.multiPersonaStorageReady ?? true;
+  const personasList = useMemo(() => overview?.personas ?? [], [overview?.personas]);
+  const maxPersonas = overview?.maxPersonas ?? 10;
 
   function toggleArray(list: string[], value: string): string[] {
     return list.includes(value) ? list.filter((i) => i !== value) : [...list, value];
@@ -96,47 +175,163 @@ function PersonaContent() {
     }));
   }
 
-  async function handleSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
+  function buildPersonaPayload(): CreatorPersona {
+    return {
+      ...persona,
+      commonWords: commonWordsText
+        .split(/[,，\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+      forbiddenWords: forbiddenWordsText
+        .split(/[,，\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    };
+  }
+
+  function startCreateNew() {
     setError("");
     setNotice("");
+    setSelectedId(null);
+    setIsCreateMode(true);
+    setPersonaName("");
+    setPersonaDescription("");
+    setSetDefaultOnCreate(personasList.length === 0);
+    setSetActiveOnCreate(true);
+    setPersona(DEFAULT_CREATOR_PERSONA);
+    setCommonWordsText("");
+    setForbiddenWordsText("");
+  }
+
+  async function handleSavePersona(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingPersona(true);
+    setError("");
+    setNotice("");
+
     try {
-      const nextPersona: CreatorPersona = {
-        ...persona,
-        commonWords: commonWordsText
-          .split(/[,，\n]+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        forbiddenWords: forbiddenWordsText
-          .split(/[,，\n]+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-      };
-      await saveMyPersona({
-        personaSkipped: false,
-        persona: nextPersona,
-        privacySettings: privacy,
-      });
-      setNotice("长期创作人设与隐私配置已保存！修改长期人设不会自动改写历史已发布作品。");
+      const nextPersona = buildPersonaPayload();
+
+      if (!storageReady) {
+        await saveMyPersona({
+          personaSkipped: false,
+          persona: nextPersona,
+          privacySettings: privacy,
+        });
+        setNotice("兼容模式下已保存默认创作人设与隐私配置；执行 C10 数据库迁移后可管理多套人设。");
+        await refreshAll();
+        return;
+      }
+
+      const trimmedName = personaName.trim();
+      if (!trimmedName) {
+        setError("请填写人设名称（1–40 个字符）。");
+        setSavingPersona(false);
+        return;
+      }
+
+      if (isCreateMode || !selectedId) {
+        const res = await createMyPersona({
+          name: trimmedName,
+          description: personaDescription.trim(),
+          persona: nextPersona,
+          isDefault: setDefaultOnCreate,
+          setActive: setActiveOnCreate,
+        });
+        setNotice(`已创建新创作人设「${res.persona.name}」！修改或新增人设不会改写历史已发布作品。`);
+        await refreshAll(res.persona.id);
+      } else {
+        const res = await updateMyPersona(selectedId, {
+          name: trimmedName,
+          description: personaDescription.trim(),
+          persona: nextPersona,
+        });
+        setNotice(`已更新创作人设「${res.persona.name}」！不会影响历史已发布作品。`);
+        await refreshAll(res.persona.id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败");
     } finally {
-      setSaving(false);
+      setSavingPersona(false);
+    }
+  }
+
+  async function handleSelectActive(id: string) {
+    setBusyId(id);
+    setError("");
+    setNotice("");
+    try {
+      const res = await selectMyPersona(id);
+      setNotice(`已切换当前使用人设为「${res.persona.name}」。`);
+      await refreshAll(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "切换失败");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSetDefault(id: string) {
+    setBusyId(id);
+    setError("");
+    setNotice("");
+    try {
+      const res = await setDefaultMyPersona(id);
+      setNotice(`已将「${res.persona.name}」设为默认人设。`);
+      await refreshAll(selectedId ?? id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "设置默认失败");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDelete(item: CreatorPersonaItemDTO) {
+    if (!window.confirm(`确认删除人设「${item.name}」吗？删除不会改写历史已发布作品。`)) return;
+    setBusyId(item.id);
+    setError("");
+    setNotice("");
+    try {
+      const res = await deleteMyPersona(item.id);
+      setNotice(
+        res.remainingCount === 0
+          ? `已删除人设「${item.name}」，当前暂无创作人设，可随时新建。`
+          : `已删除人设「${item.name}」，当前使用人设已自动同步。`,
+      );
+      await refreshAll(res.activePersonaId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "删除失败");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSavePrivacyOnly() {
+    setSavingPrivacy(true);
+    setError("");
+    setNotice("");
+    try {
+      await saveMyPersona({ privacySettings: privacy });
+      setNotice("账号级 AI 隐私底线与公开主页字段授权已保存（对全部人设生效）。");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "隐私配置保存失败");
+    } finally {
+      setSavingPrivacy(false);
     }
   }
 
   async function handleSkip() {
-    setSaving(true);
+    setSavingPersona(true);
     setError("");
     setNotice("");
     try {
       await saveMyPersona({ personaSkipped: true, privacySettings: privacy });
-      setNotice("已标记跳过人设填写，你仍可自由浏览社区与发布创作。");
+      setNotice("已标记暂不填写人设，你仍可自由浏览社区与发布创作。");
+      await refreshAll(selectedId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "跳过失败");
     } finally {
-      setSaving(false);
+      setSavingPersona(false);
     }
   }
 
@@ -147,13 +342,13 @@ function PersonaContent() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/me"
-            className="inline-flex items-center gap-2 rounded-2xl border border-[#81bfe9]/28 bg-white/70 px-4 py-2 text-sm font-semibold text-[#181698]"
+            className="inline-flex items-center gap-2 rounded-2xl border border-[#81bfe9]/28 bg-white/75 px-4 py-2 text-sm font-semibold text-[#181698] hover:bg-white"
           >
             <ArrowLeft className="h-4 w-4" />
             返回个人中心
           </Link>
-          <span className="rounded-full bg-white/80 px-3 py-1 text-xs font-semibold text-[#667694]">
-            P0 单套人设 · 多套人设（C10）待排期
+          <span className="rounded-full bg-[#eef6ff] px-3.5 py-1 text-xs font-semibold text-[#181698] ring-1 ring-[#81bfe9]/30">
+            多套创作人设管理（{personasList.length}/{maxPersonas}）
           </span>
         </div>
 
@@ -161,39 +356,52 @@ function PersonaContent() {
           <div className="glass-card h-72 animate-pulse rounded-[28px]" />
         ) : (
           <>
-            {/* Aesthetic Archive Summary */}
+            {!storageReady && (
+              <div className="glass-card flex items-start gap-3 rounded-[20px] border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-900">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div>
+                  <p className="font-bold">当前处于只读兼容模式（C10 多套人设表尚未迁移）</p>
+                  <p className="mt-1 text-amber-800">
+                    系统已自动降级展示旧单套默认人设。若需启用新建/切换/删除多套人设，请先在 CloudBase SQL 编辑器执行{" "}
+                    <code className="rounded bg-white/80 px-1.5 py-0.5">db/migrations/20261206_member_c_c10_up.sql</code>。
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* 1. Read-only Aesthetic Archive */}
             <section className="glass-card-strong rounded-[28px] p-6 sm:p-8">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs font-bold uppercase text-[#578af4]">个人美学档案（来自诊断与形象问卷）</p>
-                  <h1 className="mt-1 text-2xl font-bold text-[#181698]">双画像与隐私边界设置</h1>
-                  <p className="mt-2 text-sm text-[#667694]">{data?.aestheticArchive.seasonNotice}</p>
+                  <p className="text-xs font-bold uppercase text-[#578af4]">个人美学档案（只读 · 来自诊断与形象问卷）</p>
+                  <h1 className="mt-1 text-2xl font-bold text-[#181698]">双画像与多套创作人设</h1>
+                  <p className="mt-2 text-sm text-[#667694]">{overview?.aestheticArchive.seasonNotice}</p>
                 </div>
                 <Link
                   href="/onboarding/style-profile?mode=edit"
-                  className="rounded-2xl border border-[#81bfe9]/34 bg-white px-4 py-2 text-xs font-semibold text-[#181698]"
+                  className="rounded-2xl border border-[#81bfe9]/34 bg-white px-4 py-2 text-xs font-semibold text-[#181698] hover:bg-[#eef6ff]"
                 >
                   编辑基础形象问卷
                 </Link>
               </div>
 
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                <div className="rounded-2xl bg-white/70 p-4">
-                  <p className="text-xs font-semibold text-[#667694]">当前有效季型</p>
+                <div className="rounded-2xl bg-white/75 p-4 ring-1 ring-[#81bfe9]/20">
+                  <p className="text-xs font-semibold text-[#667694]">当前有效季型（不可由人设篡改）</p>
                   <p className="mt-1 text-lg font-bold text-[#181698]">
-                    {data?.aestheticArchive.seasonType
-                      ? formatSeasonLabel(data.aestheticArchive.seasonType)
+                    {overview?.aestheticArchive.seasonType
+                      ? formatSeasonLabel(overview.aestheticArchive.seasonType)
                       : "未知（未诊断不虚构）"}
                   </p>
-                  {data?.aestheticArchive.seasonUncertain && (
+                  {overview?.aestheticArchive.seasonUncertain && (
                     <p className="mt-1 text-xs text-amber-700">提示：若暂无确定诊断，社区与 AI 创作仍完全可用。</p>
                   )}
                 </div>
-                <div className="rounded-2xl bg-white/70 p-4">
-                  <p className="text-xs font-semibold text-[#667694]">个人色盘</p>
-                  {data?.aestheticArchive.colorPalette.length ? (
+                <div className="rounded-2xl bg-white/75 p-4 ring-1 ring-[#81bfe9]/20">
+                  <p className="text-xs font-semibold text-[#667694]">个人推荐色盘</p>
+                  {overview?.aestheticArchive.colorPalette.length ? (
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {data.aestheticArchive.colorPalette.map((hex) => (
+                      {overview.aestheticArchive.colorPalette.map((hex) => (
                         <span key={hex} className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs ring-1 ring-slate-200">
                           <span className="h-3 w-3 rounded-full" style={{ backgroundColor: hex }} />
                           {hex}
@@ -207,28 +415,189 @@ function PersonaContent() {
               </div>
             </section>
 
-            {/* Creator Persona & Privacy Form */}
-            <form onSubmit={handleSave} className="glass-card-strong space-y-6 rounded-[28px] p-6 sm:p-8">
+            {/* 2. Multi-Persona List */}
+            <section className="glass-card-strong rounded-[28px] p-6 sm:p-8">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-[#181698]">我的创作人设列表</h2>
+                  <p className="mt-0.5 text-xs text-[#667694]">
+                    可为不同场景（如通勤、学院、胶片日常）配置多套创作人设；修改或删除人设不会改写历史已发布作品。
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSkip()}
+                    disabled={savingPersona}
+                    className="inline-flex items-center gap-1.5 rounded-2xl border border-[#81bfe9]/34 bg-white px-3.5 py-2 text-xs font-semibold text-[#667694] hover:text-[#181698]"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" />
+                    暂不填写
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!storageReady || personasList.length >= maxPersonas}
+                    onClick={startCreateNew}
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-[#578af4] px-4 py-2 text-xs font-semibold text-white shadow-[0_10px_24px_rgba(87,138,244,0.24)] hover:bg-[#181698] disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    新建人设
+                  </button>
+                </div>
+              </div>
+
+              {personasList.length === 0 ? (
+                <div className="mt-4 rounded-2xl border border-dashed border-[#81bfe9]/45 bg-[#eef6ff]/50 p-6 text-center">
+                  <p className="text-sm font-semibold text-[#181698]">还没有保存的创作人设</p>
+                  <p className="mt-1 text-xs text-[#667694]">
+                    可以在下方直接填写并创建第一套人设，首套人设将自动设为默认并启用；也可以继续跳过，不影响浏览与发帖。
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  {personasList.map((item) => {
+                    const isSelected = !isCreateMode && selectedId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
+                          isSelected
+                            ? "border-[#578af4] bg-white shadow-[0_12px_28px_rgba(87,138,244,0.14)]"
+                            : "border-[#81bfe9]/28 bg-white/75 hover:bg-white"
+                        }`}
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3 className="text-sm font-bold text-[#181698]">{item.name}</h3>
+                            {item.isActive && (
+                              <span className="rounded-full bg-[#181698] px-2 py-0.5 text-[10px] font-semibold text-white">
+                                当前使用
+                              </span>
+                            )}
+                            {item.isDefault && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-[#eef6ff] px-2 py-0.5 text-[10px] font-semibold text-[#578af4] ring-1 ring-[#81bfe9]/40">
+                                <Star className="h-2.5 w-2.5" />
+                                默认
+                              </span>
+                            )}
+                          </div>
+                          {item.description && (
+                            <p className="mt-1 line-clamp-2 text-xs text-[#667694]">{item.description}</p>
+                          )}
+                          <p className="mt-2 text-[11px] text-[#8f9bb2]">
+                            定位：{item.persona.positioning.length ? item.persona.positioning.join(" / ") : "未设置"} · 语气：
+                            {item.persona.copyTone || "自然真诚"}
+                          </p>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#81bfe9]/18 pt-2.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => loadIntoForm(item)}
+                            className="rounded-full border border-[#81bfe9]/34 bg-white px-3 py-1 font-semibold text-[#181698] hover:bg-[#eef6ff]"
+                          >
+                            {isSelected ? "正在编辑" : "编辑"}
+                          </button>
+                          {storageReady && !item.isActive && (
+                            <button
+                              type="button"
+                              disabled={busyId === item.id}
+                              onClick={() => void handleSelectActive(item.id)}
+                              className="rounded-full bg-[#eef6ff] px-3 py-1 font-semibold text-[#578af4] hover:bg-[#578af4] hover:text-white"
+                            >
+                              设为当前使用
+                            </button>
+                          )}
+                          {storageReady && !item.isDefault && (
+                            <button
+                              type="button"
+                              disabled={busyId === item.id}
+                              onClick={() => void handleSetDefault(item.id)}
+                              className="rounded-full border border-[#81bfe9]/28 bg-white px-3 py-1 font-medium text-[#667694] hover:text-[#181698]"
+                            >
+                              设为默认
+                            </button>
+                          )}
+                          {storageReady && (
+                            <button
+                              type="button"
+                              disabled={busyId === item.id}
+                              onClick={() => void handleDelete(item)}
+                              aria-label={`删除人设 ${item.name}`}
+                              className="ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-rose-500 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              删除
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* 3. Persona Editor Form */}
+            <form onSubmit={handleSavePersona} className="glass-card-strong space-y-6 rounded-[28px] p-6 sm:p-8">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="flex items-center gap-2 text-xl font-bold text-[#181698]">
                     <Sparkles className="h-5 w-5 text-[#578af4]" />
-                    创作人设配置（长期默认，不锁定单次创作）
+                    {isCreateMode || !selectedId ? "新建创作人设" : `编辑人设：${personaName || "未命名"}`}
                   </h2>
                   <p className="mt-1 text-xs text-[#667694]">
-                    仅本人与经授权的成员 B 创作工作台读取；他人无法读取你的私有人设。
+                    仅本人与经授权的成员 B 创作工作台读取（支持按 personaId 指定或使用当前活跃人设）。
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleSkip()}
-                  disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[#81bfe9]/34 bg-white px-4 py-2 text-xs font-semibold text-[#181698]"
-                >
-                  <SkipForward className="h-3.5 w-3.5" />
-                  暂不填写，跳过
-                </button>
               </div>
+
+              {storageReady && (
+                <div className="grid gap-4 rounded-2xl border border-[#81bfe9]/24 bg-[#eef6ff]/60 p-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#181698]">人设名称（必填，1–40 字）</label>
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={personaName}
+                      onChange={(e) => setPersonaName(e.target.value)}
+                      placeholder="例如：职场松弛感博主 / 胶片日常号"
+                      className="w-full rounded-xl border border-[#81bfe9]/34 bg-white px-3 py-2 text-xs text-[#181698]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-[#181698]">人设适用场景说明（可选）</label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={personaDescription}
+                      onChange={(e) => setPersonaDescription(e.target.value)}
+                      placeholder="例如：工作日通勤与冷色调极简穿搭输出"
+                      className="w-full rounded-xl border border-[#81bfe9]/34 bg-white px-3 py-2 text-xs text-[#181698]"
+                    />
+                  </div>
+                  {(isCreateMode || !selectedId) && personasList.length > 0 && (
+                    <div className="flex flex-wrap gap-4 sm:col-span-2">
+                      <label className="flex items-center gap-2 text-xs font-medium text-[#181698]">
+                        <input
+                          type="checkbox"
+                          checked={setActiveOnCreate}
+                          onChange={(e) => setSetActiveOnCreate(e.target.checked)}
+                        />
+                        创建后立即设为当前使用人设
+                      </label>
+                      <label className="flex items-center gap-2 text-xs font-medium text-[#181698]">
+                        <input
+                          type="checkbox"
+                          checked={setDefaultOnCreate}
+                          onChange={(e) => setSetDefaultOnCreate(e.target.checked)}
+                        />
+                        同时设为默认兜底人设
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div>
                 <p className="mb-2 text-sm font-semibold">人设定位</p>
@@ -357,56 +726,6 @@ function PersonaContent() {
                 </div>
               </div>
 
-              {/* Hard Privacy Locks & Public Projection */}
-              <div className="space-y-4 rounded-2xl border border-[#81bfe9]/28 bg-white/70 p-4">
-                <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#181698]">
-                  <Lock className="h-4 w-4 text-[#578af4]" />
-                  AI 生成隐私底线与公开主页字段授权
-                </h3>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={privacy.noFace}
-                      onChange={(e) => setPrivacy({ ...privacy, noFace: e.target.checked })}
-                    />
-                    生成时不露脸（不可被普通参数绕过）
-                  </label>
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={privacy.preserveSkinTone}
-                      onChange={(e) => setPrivacy({ ...privacy, preserveSkinTone: e.target.checked })}
-                    />
-                    保持真实肤色不被改写
-                  </label>
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={privacy.noUnauthorizedPortrait}
-                      onChange={(e) => setPrivacy({ ...privacy, noUnauthorizedPortrait: e.target.checked })}
-                    />
-                    禁止使用未经授权人像
-                  </label>
-                </div>
-
-                <div className="border-t border-slate-200 pt-3">
-                  <p className="mb-2 text-xs font-semibold text-[#667694]">公开用户主页允许展示的字段（未勾选则对他人隐藏）：</p>
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    {PUBLIC_FIELD_OPTIONS.map((opt) => (
-                      <label key={opt.id} className="flex items-center gap-2 text-xs text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={privacy.publicFields.includes(opt.id)}
-                          onChange={() => togglePublicField(opt.id)}
-                        />
-                        {opt.label}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
               {error && <p className="rounded-xl bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</p>}
               {notice && (
                 <p className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
@@ -417,13 +736,84 @@ function PersonaContent() {
 
               <button
                 type="submit"
-                disabled={saving}
+                disabled={savingPersona}
                 className="inline-flex items-center gap-2 rounded-2xl bg-[#181698] px-6 py-3 text-sm font-semibold text-white shadow-md hover:bg-[#578af4] disabled:opacity-60"
               >
                 <Save className="h-4 w-4" />
-                {saving ? "保存中..." : "保存人设与隐私配置"}
+                {savingPersona
+                  ? "保存中..."
+                  : isCreateMode || !selectedId
+                    ? "创建并保存人设"
+                    : "保存当前人设修改"}
               </button>
             </form>
+
+            {/* 4. Account-Level Privacy Locks (Independent from individual personas) */}
+            <section className="glass-card-strong space-y-4 rounded-[28px] p-6 sm:p-8">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-1.5 text-base font-bold text-[#181698]">
+                    <Lock className="h-4 w-4 text-[#578af4]" />
+                    账号级 AI 生成隐私底线与公开主页字段授权
+                  </h2>
+                  <p className="mt-1 text-xs text-[#667694]">
+                    以下安全底线绑定于账号本身，切换或新建多套人设均不可绕过或放宽。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingPrivacy}
+                  onClick={() => void handleSavePrivacyOnly()}
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-[#578af4] px-4 py-2 text-xs font-semibold text-white hover:bg-[#181698] disabled:opacity-60"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingPrivacy ? "保存中..." : "保存隐私设置"}
+                </button>
+              </div>
+
+              <div className="grid gap-2 rounded-2xl border border-[#81bfe9]/28 bg-white/75 p-4 sm:grid-cols-3">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={privacy.noFace}
+                    onChange={(e) => setPrivacy({ ...privacy, noFace: e.target.checked })}
+                  />
+                  生成时不露脸（不可被普通参数绕过）
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={privacy.preserveSkinTone}
+                    onChange={(e) => setPrivacy({ ...privacy, preserveSkinTone: e.target.checked })}
+                  />
+                  保持真实肤色不被改写
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={privacy.noUnauthorizedPortrait}
+                    onChange={(e) => setPrivacy({ ...privacy, noUnauthorizedPortrait: e.target.checked })}
+                  />
+                  禁止使用未经授权人像
+                </label>
+              </div>
+
+              <div className="rounded-2xl border border-[#81bfe9]/22 bg-white/75 p-4">
+                <p className="mb-2 text-xs font-semibold text-[#667694]">公开用户主页允许展示的字段（未勾选则对他人隐藏）：</p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {PUBLIC_FIELD_OPTIONS.map((opt) => (
+                    <label key={opt.id} className="flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={privacy.publicFields.includes(opt.id)}
+                        onChange={() => togglePublicField(opt.id)}
+                      />
+                      {opt.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </section>
           </>
         )}
       </div>

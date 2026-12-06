@@ -12,6 +12,7 @@ import {
   fetchMyFollowing,
   fetchMyNotifications,
   fetchMyPosts,
+  fetchMyWorksStats,
   fetchPersonalDashboard,
   markNotificationsRead,
   patchMyProfile,
@@ -30,16 +31,35 @@ import {
   formatSeasonLabel,
 } from "@/components/community/SeasonLabels";
 import type {
+  AnalyticsTimeRange,
   BlockRecord,
   FavoriteDTO,
   FollowRecord,
   NotificationRecord,
   PersonalCenterDashboardDTO,
+  PersonalWorksStatsDTO,
   PublicPostDTO,
 } from "@/lib/member-c/types";
 
-type MeTab = "posts" | "favorites" | "notifications" | "social";
+type MeTab = "posts" | "stats" | "favorites" | "notifications" | "social";
 type PostStatusFilter = "all" | "published" | "pending_review" | "rejected" | "hidden";
+type StatsTrendMetric = "views" | "likes" | "comments" | "favorites" | "recreations" | "postsCreated";
+
+const RANGE_OPTIONS: Array<{ key: AnalyticsTimeRange; label: string }> = [
+  { key: "7d", label: "近 7 天" },
+  { key: "30d", label: "近 30 天" },
+  { key: "90d", label: "近 90 天" },
+  { key: "all", label: "全部" },
+];
+
+const TREND_METRIC_OPTIONS: Array<{ key: StatsTrendMetric; label: string }> = [
+  { key: "views", label: "浏览" },
+  { key: "likes", label: "点赞" },
+  { key: "comments", label: "评论" },
+  { key: "favorites", label: "收藏" },
+  { key: "recreations", label: "复刻" },
+  { key: "postsCreated", label: "新增作品" },
+];
 
 const WORK_FILTERS: Array<{ key: PostStatusFilter; label: string }> = [
   { key: "all", label: "全部" },
@@ -87,6 +107,14 @@ export default function PersonalCenterPage() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [following, setFollowing] = useState<FollowRecord[]>([]);
   const [blocks, setBlocks] = useState<BlockRecord[]>([]);
+
+  // C10 Works stats
+  const [statsRange, setStatsRange] = useState<AnalyticsTimeRange>("30d");
+  const [statsPostId, setStatsPostId] = useState<string>("");
+  const [statsTrendMetric, setStatsTrendMetric] = useState<StatsTrendMetric>("views");
+  const [worksStats, setWorksStats] = useState<PersonalWorksStatsDTO | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsError, setStatsError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -149,6 +177,13 @@ export default function PersonalCenterPage() {
   }, []);
 
   useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab === "posts" || tab === "stats" || tab === "favorites" || tab === "notifications" || tab === "social") {
+      setActiveTab(tab);
+    }
+  }, []);
+
+  useEffect(() => {
     if (authLoading) return;
     if (!isAuthenticated) {
       setLoading(false);
@@ -156,6 +191,27 @@ export default function PersonalCenterPage() {
     }
     void loadPersonalData();
   }, [authLoading, isAuthenticated, loadPersonalData]);
+
+  const loadWorksStats = useCallback(async (range: AnalyticsTimeRange, postId: string) => {
+    setStatsLoading(true);
+    setStatsError(null);
+    try {
+      const result = await fetchMyWorksStats({
+        range,
+        postId: postId || undefined,
+      });
+      setWorksStats(result);
+    } catch (err) {
+      setStatsError(err instanceof Error ? err.message : "作品统计加载失败，请重试。");
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || activeTab !== "stats") return;
+    void loadWorksStats(statsRange, statsPostId);
+  }, [activeTab, isAuthenticated, loadWorksStats, statsPostId, statsRange]);
 
   const filteredPosts = useMemo(() => {
     if (statusFilter === "all") return myPosts;
@@ -521,6 +577,7 @@ export default function PersonalCenterPage() {
           {(
             [
               { key: "posts", label: `我的作品 (${myPosts.length})` },
+              { key: "stats", label: "作品统计" },
               { key: "favorites", label: `我的收藏 (${favorites.length})` },
               { key: "notifications", label: unreadCount > 0 ? `消息通知 (${unreadCount})` : "消息通知" },
               { key: "social", label: "关注与屏蔽" },
@@ -680,6 +737,229 @@ export default function PersonalCenterPage() {
                 })}
               </div>
             )}
+          </section>
+        )}
+
+        {activeTab === "stats" && (
+          <section className="mt-4 space-y-4">
+            <div className="glass-card-strong rounded-[24px] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-[#181698]">个人作品表现统计</h2>
+                  <p className="mt-0.5 text-xs text-[#667694]">
+                    仅统计你本人非删除作品的真实站内事件记录，单篇筛选与时间窗可实时对账。
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap gap-1">
+                    {RANGE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setStatsRange(opt.key)}
+                        className={`min-h-[34px] rounded-full px-3 text-xs font-semibold transition ${
+                          statsRange === opt.key
+                            ? "bg-[#181698] text-white"
+                            : "border border-[#81bfe9]/30 bg-white/75 text-[#667694] hover:bg-white hover:text-[#181698]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    aria-label="筛选单篇作品"
+                    value={statsPostId}
+                    onChange={(e) => setStatsPostId(e.target.value)}
+                    className="min-h-[34px] max-w-[220px] rounded-full border border-[#81bfe9]/34 bg-white px-3 text-xs font-medium text-[#181698] focus:border-[#578af4] focus:outline-none"
+                  >
+                    <option value="">全部作品</option>
+                    {(worksStats?.availablePostsFilter ?? myPosts).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title || "未命名作品"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {statsLoading && !worksStats ? (
+                <div className="mt-4 h-36 animate-pulse rounded-2xl bg-[#eef6ff]/60" />
+              ) : statsError ? (
+                <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50/80 p-4 text-xs text-rose-700">
+                  {statsError}
+                </div>
+              ) : worksStats ? (
+                <>
+                  {/* KPI Summary Cards */}
+                  <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                    {[
+                      { label: "作品数", rangeVal: worksStats.summary.postCount, totalVal: worksStats.availablePostsFilter.length, suffix: "篇" },
+                      { label: "去重浏览", rangeVal: worksStats.summary.views, totalVal: worksStats.allTimeTotals.views },
+                      { label: "获赞", rangeVal: worksStats.summary.likes, totalVal: worksStats.allTimeTotals.likes },
+                      { label: "有效评论", rangeVal: worksStats.summary.comments, totalVal: worksStats.allTimeTotals.comments },
+                      { label: "收藏", rangeVal: worksStats.summary.favorites, totalVal: worksStats.allTimeTotals.favorites },
+                      { label: "确认复刻", rangeVal: worksStats.summary.recreations, totalVal: worksStats.allTimeTotals.recreations },
+                    ].map((card) => (
+                      <div key={card.label} className="rounded-2xl border border-[#81bfe9]/24 bg-[#eef6ff]/70 p-3.5">
+                        <p className="text-[11px] font-medium text-[#667694]">{card.label}</p>
+                        <p className="mt-1 text-xl font-bold text-[#181698]">
+                          {card.rangeVal}
+                          {card.suffix ? <span className="ml-0.5 text-xs font-normal">{card.suffix}</span> : null}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#8f9bb2]">累计：{card.totalVal}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Lightweight Trend Chart */}
+                  <div className="mt-5 rounded-2xl border border-[#81bfe9]/24 bg-white/80 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-bold text-[#181698]">
+                          每日趋势（{worksStats.rangeLabel}）
+                        </h3>
+                        <p className="text-[11px] text-[#8f9bb2]">
+                          各日柱状图之和与上方范围汇总严格一致
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {TREND_METRIC_OPTIONS.map((m) => (
+                          <button
+                            key={m.key}
+                            type="button"
+                            onClick={() => setStatsTrendMetric(m.key)}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                              statsTrendMetric === m.key
+                                ? "bg-[#578af4] text-white"
+                                : "bg-[#eef6ff] text-[#667694] hover:text-[#181698]"
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const points = worksStats.trend;
+                      const maxVal = Math.max(1, ...points.map((pt) => pt[statsTrendMetric]));
+                      return (
+                        <div className="mt-4">
+                          <div className="flex h-32 items-end gap-1 overflow-x-auto pb-1">
+                            {points.map((pt) => {
+                              const val = pt[statsTrendMetric];
+                              const pct = val > 0 ? Math.max(8, Math.round((val / maxVal) * 100)) : 3;
+                              return (
+                                <div
+                                  key={pt.date}
+                                  title={`${pt.date}: ${val}`}
+                                  className="group flex min-w-[10px] flex-1 flex-col items-center justify-end gap-1"
+                                >
+                                  <span className="text-[9px] font-semibold text-[#578af4] opacity-0 transition group-hover:opacity-100">
+                                    {val}
+                                  </span>
+                                  <div
+                                    style={{ height: `${pct}%` }}
+                                    className={`w-full rounded-t-md transition ${
+                                      val > 0 ? "bg-[#578af4] group-hover:bg-[#181698]" : "bg-[#81bfe9]/25"
+                                    }`}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {points.length > 0 && (
+                            <div className="mt-1 flex justify-between text-[10px] text-[#8f9bb2]">
+                              <span>{points[0].date}</span>
+                              <span>共 {points.length} 个时间桶</span>
+                              <span>{points[points.length - 1].date}</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Single Post Breakdown Table */}
+                  <div className="mt-5 rounded-2xl border border-[#81bfe9]/24 bg-white/80 p-4">
+                    <h3 className="text-xs font-bold text-[#181698]">单篇作品数据明细</h3>
+                    {worksStats.posts.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-[#8f9bb2]">暂无可统计的非删除作品</p>
+                    ) : (
+                      <div className="mt-3 overflow-x-auto">
+                        <table className="w-full min-w-[600px] text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-[#81bfe9]/20 text-[11px] text-[#667694]">
+                              <th className="pb-2 font-semibold">作品</th>
+                              <th className="pb-2 font-semibold">状态</th>
+                              <th className="pb-2 font-semibold">浏览 (窗/总)</th>
+                              <th className="pb-2 font-semibold">点赞 (窗/总)</th>
+                              <th className="pb-2 font-semibold">评论 (窗/总)</th>
+                              <th className="pb-2 font-semibold">收藏 (窗/总)</th>
+                              <th className="pb-2 font-semibold">复刻 (窗/总)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#81bfe9]/15">
+                            {worksStats.posts.map((item) => {
+                              const statusMeta = POST_STATUS_META[item.status];
+                              return (
+                                <tr key={item.id} className="hover:bg-[#eef6ff]/50">
+                                  <td className="py-2.5 pr-3">
+                                    <Link href={`/community/posts/${item.id}`} className="font-semibold text-[#181698] hover:text-[#578af4] hover:underline">
+                                      {item.title}
+                                    </Link>
+                                  </td>
+                                  <td className="py-2.5 pr-2">
+                                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${statusMeta?.tone ?? "bg-slate-100"}`}>
+                                      {statusMeta?.label ?? item.status}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 text-[#181698]">{item.rangeStats.views} / {item.allTimeStats.views}</td>
+                                  <td className="py-2.5 text-[#181698]">{item.rangeStats.likes} / {item.allTimeStats.likes}</td>
+                                  <td className="py-2.5 text-[#181698]">{item.rangeStats.comments} / {item.allTimeStats.comments}</td>
+                                  <td className="py-2.5 text-[#181698]">{item.rangeStats.favorites} / {item.allTimeStats.favorites}</td>
+                                  <td className="py-2.5 text-[#181698]">{item.rangeStats.recreations} / {item.allTimeStats.recreations}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Definitions & Cross-Module Unavailable Notices */}
+                  <div className="mt-5 grid gap-4 md:grid-cols-2">
+                    <div className="rounded-2xl border border-[#81bfe9]/22 bg-[#eef6ff]/55 p-4">
+                      <h3 className="text-xs font-bold text-[#181698]">统计口径说明</h3>
+                      <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed text-[#667694]">
+                        {Object.entries(worksStats.definitions).map(([k, text]) => (
+                          <li key={k}>• {text}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4">
+                      <h3 className="text-xs font-bold text-amber-900">跨模块扩展指标（待接入 · 暂不可用）</h3>
+                      <ul className="mt-2 space-y-2">
+                        {worksStats.crossModuleMetrics.map((m) => (
+                          <li key={m.key} className="rounded-xl bg-white/80 px-3 py-2 text-[11px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[#181698]">{m.label}</span>
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                不可用 / 未接入
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[#667694]">{m.reason}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </div>
           </section>
         )}
 

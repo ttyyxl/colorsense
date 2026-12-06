@@ -7,6 +7,8 @@ import {
   type CommunityPostRecord,
   type CreatorContextDTO,
   type CreatorContextRequest,
+  type CreatorPersona,
+  type CreatorPersonaSummaryDTO,
   type DiagnosisSnapshot,
   type FavoriteDTO,
   type FavoriteRecord,
@@ -63,12 +65,19 @@ export function toPublicUserDTO(
   };
 }
 
+export interface CreatorContextResolution {
+  persona?: CreatorPersona | null;
+  selectedPersona?: CreatorContextDTO["selectedPersona"];
+  availablePersonas?: CreatorPersonaSummaryDTO[];
+}
+
 export function toCreatorContextDTO(
   account: UserAccountRecord,
   latestDiagnosis: DiagnosisSnapshot | null,
   overrides: CreatorContextRequest = {},
+  resolution: CreatorContextResolution = {},
 ): CreatorContextDTO {
-  const persona = account.persona ?? DEFAULT_CREATOR_PERSONA;
+  const persona = resolution.persona ?? account.persona ?? DEFAULT_CREATOR_PERSONA;
   const privacy = account.privacySettings ?? DEFAULT_PRIVACY_SETTINGS;
   const uncertain = isDiagnosisUncertain(latestDiagnosis);
   const seasonType = latestDiagnosis?.hasValidSeasonResult && latestDiagnosis.seasonType ? latestDiagnosis.seasonType : "unknown";
@@ -78,6 +87,14 @@ export function toCreatorContextDTO(
         ? latestDiagnosis.colorPalette
         : SEASONS[seasonType].palette
       : [];
+
+  const selectedPersona: CreatorContextDTO["selectedPersona"] = resolution.selectedPersona ?? {
+    id: null,
+    name: account.persona ? "默认创作人设" : null,
+    isDefault: Boolean(account.persona),
+    isActive: Boolean(account.persona),
+    source: account.persona ? "legacy_single" : "empty_default",
+  };
 
   return {
     userId: account.userId,
@@ -100,6 +117,9 @@ export function toCreatorContextDTO(
       forbiddenWords: persona.forbiddenWords,
       publishPlatforms: persona.publishPlatforms,
     },
+    selectedPersona,
+    availablePersonas: resolution.availablePersonas ?? [],
+    contractVersion: "1.1",
     effectiveRunConfig: {
       style: overrides.overrideStyle?.trim() || persona.positioning[0] || null,
       tone: overrides.overrideTone?.trim() || persona.copyTone || null,

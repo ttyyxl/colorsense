@@ -2,7 +2,7 @@
 
 - 分支：`feature/member-c`
 - 架构基线：`Next.js 14.2.24 (App Router)` + `CloudBase Auth` + `CloudBase PostgreSQL (PostgREST)`
-- 实现范围：P0（C01–C06）与 P1（C07–C09）已完整实现代码与隔离自动化验证；P2（C10）保留扩展字段与设计契约，状态为 **待确认排期**。
+- 实现范围：P0（C01–C06）、P1（C07–C09）及 **P2（C10 成员 C 独立开发部分）** 已完整实现代码与隔离自动化验证；远程 CloudBase 迁移执行及跨成员 A/B/D 真实联调待环境执行与联调。
 
 ---
 
@@ -39,7 +39,7 @@
 | **C07** | P1 | 实现关注/取关（唯一约束、禁止自关注、屏蔽互斥）、关注流与站内通知（点赞、评论、回复、关注、审核结果，按 `dedupe_key` 去重、支持单条/全量已读、过滤屏蔽与失权目标）。 |
 | **C08** | P1 | 完成 V2 推荐特征优化（色盘相似度、结构化单品加分、同作者高频发帖去中心化阻尼、跨季型探索增益）与基线对比；增强结构化搭配复刻入口与实时权限提示；接通确认复刻事件入账接口 `/recreation-events`。 |
 | **C09** | P1 | 建立 `tests/member-c-domain.test.ts`、`tests/member-c-api.test.ts`、`tests/member-c-migration.test.ts`，覆盖权限矩阵、并发幂等、状态机、XSS/URL 安全、隐私投影、局部失败隔离、迁移对账与回归校验。 |
-| **C10** | P2 | **待确认排期**。已在 `cs_users.active_persona_id` 预留扩展列，并在接口设计中明确多套人设（`cs_creator_personas`）与授权运营看板的数据口径与权限隔离要求；在团队正式批准排期前不启用，不标为已完成。 |
+| **C10** | P2 | **成员 C 独立部分已完成**（个人作品统计 `/api/me/stats`、管理员运营看板 `/api/admin/analytics`、多套人设 CRUD `/api/me/personas*`、B `creator-context` v1.1 扩展及 `20261206_member_c_c10_{up,down}.sql`）；远程 SQL 执行及 A/B/D 跨模块统计接入仍显式标记为 `unavailable` / 待联调。 |
 
 ---
 
@@ -60,9 +60,9 @@ score = w1 * seasonPaletteSimilarity
 
 ---
 
-## 4. C10（P2）预留扩展设计说明
+## 4. C10（P2）实际落地与跨成员边界说明
 
-待团队批准进入 P2 后，可在当前基础上增量扩展：
-1. 新增 `cs_creator_personas` 表（`id`, `user_id`, `name`, `persona jsonb`, `is_default`, `created_at`），并将原 `cs_users.persona` 幂等迁移为默认套系，关联 `cs_users.active_persona_id`。
-2. `GET /api/me/persona/creator-context` 增加可选 `personaId` 参数，供成员 B 选择本次创作使用的人设套系。
-3. 运营看板消费 `cs_engagement_events` 与各域聚合统计，外部渠道缺失时显式展示“未接入/不可用”，不以 0 或导出数冒充真实发布。
+本轮已完成 C10 成员 C 独立开发部分（详见 [09-c10-independent-report.md](file:///d:/Donghua%20documents/machine%20learning/大作业/colorsense/docs/member-c/09-c10-independent-report.md)）：
+1. 新增 `cs_creator_personas` 表并启用 `cs_users.active_persona_id`，支持单用户最多 10 套人设的创建、命名查重、编辑、切换当前活跃、切换默认及删除边界回退；远端未执行 C10 迁移时读取接口自动只读降级兼容旧单套 `cs_users.persona`。
+2. `GET/POST /api/me/persona/creator-context` 升级为 `contractVersion: "1.1"`，向后兼容旧版消费方并新增可选 `personaId`、`selectedPersona` 与 `availablePersonas`，隐私锁仍由服务端强制执行。
+3. 个人作品统计 `/api/me/stats`（`/me`「作品统计」Tab）与管理员运营看板 `/api/admin/analytics`（`/admin`「运营看板」，仅 `admin` 可访问）严格基于真实时间戳事件对账，缺失的 A/B/D 跨模块数据及全局登录 DAU 显式返回 `available: false, status: "unavailable", value: null`。

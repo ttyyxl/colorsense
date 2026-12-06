@@ -43,7 +43,7 @@ export function errorResponsePayload(error: unknown): {
       body: {
         success: false,
         error: "SCHEMA_MIGRATION_REQUIRED",
-        message: "数据库尚未执行成员 C 增量迁移脚本（db/migrations/20261203_member_c_up.sql 与 db/migrations/20261205_member_c_admin_auth_up.sql），请先在 CloudBase SQL 编辑器执行迁移。",
+        message: "数据库尚未执行成员 C 增量迁移脚本（db/migrations/20261203_member_c_up.sql、20261205_member_c_admin_auth_up.sql 与 20261206_member_c_c10_up.sql），请先在 CloudBase SQL 编辑器执行迁移。",
       },
     };
   }

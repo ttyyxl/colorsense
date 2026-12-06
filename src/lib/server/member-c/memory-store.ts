@@ -6,6 +6,7 @@ import {
   type BlockRecord,
   type CommunityCommentRecord,
   type CommunityPostRecord,
+  type CreatorPersonaProfile,
   type DiagnosisSnapshot,
   type EngagementEventRecord,
   type FavoriteRecord,
@@ -15,13 +16,13 @@ import {
   type ReportRecord,
   type UserAccountRecord,
 } from "@/lib/member-c/types";
-import type { CrossModuleCounts, MemberCStore } from "./store";
+import type { CrossModuleCounts, MemberCStore, PostLikeRecord } from "./store";
 
 export class InMemoryMemberCStore implements MemberCStore {
   users = new Map<string, UserAccountRecord>();
   diagnoses = new Map<string, DiagnosisSnapshot>();
   posts = new Map<string, CommunityPostRecord>();
-  likes = new Set<string>(); // `${postId}::${uid}`
+  likes = new Map<string, PostLikeRecord>(); // `${postId}::${uid}`
   comments = new Map<string, CommunityCommentRecord>();
   favorites = new Map<string, FavoriteRecord>(); // `${postId}::${uid}`
   blocks = new Map<string, BlockRecord>(); // `${blockerUid}::${blockedUid}`
@@ -32,6 +33,7 @@ export class InMemoryMemberCStore implements MemberCStore {
   notifications = new Map<string, NotificationRecord>();
   engagementEvents = new Map<string, EngagementEventRecord>(); // `${postId}::${eventType}::${dedupeKey}`
   adminAccounts = new Map<string, AdminAccountRecord>();
+  creatorPersonas = new Map<string, CreatorPersonaProfile>();
   crossModuleOverrides = new Map<string, CrossModuleCounts>();
 
   seedDiagnosis(uid: string, snapshot: DiagnosisSnapshot) {
@@ -68,6 +70,8 @@ export class InMemoryMemberCStore implements MemberCStore {
       legacyRole: patch.legacyRole !== undefined ? patch.legacyRole : existing?.legacyRole ?? null,
       onboardingCompleted: patch.onboardingCompleted ?? existing?.onboardingCompleted ?? false,
       personaSkipped: patch.personaSkipped ?? existing?.personaSkipped ?? false,
+      activePersonaId:
+        patch.activePersonaId !== undefined ? patch.activePersonaId : existing?.activePersonaId ?? null,
       profile: patch.profile !== undefined ? patch.profile : existing?.profile ?? null,
       persona: patch.persona !== undefined ? patch.persona : existing?.persona ?? null,
       privacySettings:
@@ -87,7 +91,7 @@ export class InMemoryMemberCStore implements MemberCStore {
     return this.diagnoses.get(uid) ?? null;
   }
 
-  async listPosts(options: { statuses?: string[]; uid?: string } = {}): Promise<CommunityPostRecord[]> {
+  async listPosts(options: { statuses?: string[]; uid?: string; limit?: number } = {}): Promise<CommunityPostRecord[]> {
     let list = Array.from(this.posts.values());
     if (options.uid) {
       list = list.filter((p) => p.uid === options.uid);
@@ -96,7 +100,8 @@ export class InMemoryMemberCStore implements MemberCStore {
       const set = new Set(options.statuses);
       list = list.filter((p) => set.has(p.status));
     }
-    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    list = list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return typeof options.limit === "number" ? list.slice(0, options.limit) : list;
   }
 
   async getPostById(id: string): Promise<CommunityPostRecord | null> {
@@ -159,18 +164,23 @@ export class InMemoryMemberCStore implements MemberCStore {
 
   async countPostLikes(postId: string): Promise<number> {
     let count = 0;
-    for (const key of this.likes) {
-      if (key.startsWith(`${postId}::`)) count += 1;
+    for (const like of this.likes.values()) {
+      if (like.postId === postId) count += 1;
     }
     return count;
   }
 
-  async setLike(postId: string, uid: string, _email: string, liked: boolean): Promise<{ changed: boolean; count: number }> {
+  async setLike(postId: string, uid: string, email: string, liked: boolean): Promise<{ changed: boolean; count: number }> {
     const key = `${postId}::${uid}`;
     const had = this.likes.has(key);
     let changed = false;
     if (liked && !had) {
-      this.likes.add(key);
+      this.likes.set(key, {
+        postId,
+        uid,
+        email,
+        createdAt: new Date().toISOString(),
+      });
       changed = true;
     } else if (!liked && had) {
       this.likes.delete(key);
@@ -552,5 +562,105 @@ export class InMemoryMemberCStore implements MemberCStore {
     };
     this.adminAccounts.set(id, next);
     return next;
+  }
+
+  async listCreatorPersonas(uid: string): Promise<CreatorPersonaProfile[]> {
+    return Array.from(this.creatorPersonas.values())
+      .filter((item) => item.userId === uid)
+      .sort((a, b) => {
+        if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
+  }
+
+  async getCreatorPersonaById(id: string): Promise<CreatorPersonaProfile | null> {
+    return this.creatorPersonas.get(id) ?? null;
+  }
+
+  async createCreatorPersona(
+    input: Omit<CreatorPersonaProfile, "id" | "createdAt" | "updatedAt"> & { id?: string },
+  ): Promise<CreatorPersonaProfile> {
+    const now = new Date().toISOString();
+    const record: CreatorPersonaProfile = {
+      ...input,
+      id: input.id ?? crypto.randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.creatorPersonas.set(record.id, record);
+    return record;
+  }
+
+  async updateCreatorPersona(
+    id: string,
+    patch: Partial<CreatorPersonaProfile>,
+  ): Promise<CreatorPersonaProfile | null> {
+    const existing = this.creatorPersonas.get(id);
+    if (!existing) return null;
+    const next: CreatorPersonaProfile = {
+      ...existing,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    this.creatorPersonas.set(id, next);
+    return next;
+  }
+
+  async deleteCreatorPersona(id: string): Promise<boolean> {
+    return this.creatorPersonas.delete(id);
+  }
+
+  async clearDefaultCreatorPersona(uid: string, exceptId?: string): Promise<void> {
+    const now = new Date().toISOString();
+    for (const [id, item] of this.creatorPersonas.entries()) {
+      if (item.userId === uid && item.isDefault && id !== exceptId) {
+        this.creatorPersonas.set(id, { ...item, isDefault: false, updatedAt: now });
+      }
+    }
+  }
+
+  async listUsers(): Promise<UserAccountRecord[]> {
+    return Array.from(this.users.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+  }
+
+  async listLikesForPosts(postIds?: string[]): Promise<PostLikeRecord[]> {
+    const filterSet = postIds ? new Set(postIds) : null;
+    if (filterSet && filterSet.size === 0) return [];
+    const list = Array.from(this.likes.values());
+    return filterSet ? list.filter((l) => filterSet.has(l.postId)) : list;
+  }
+
+  async listCommentsForPosts(postIds?: string[]): Promise<CommunityCommentRecord[]> {
+    const filterSet = postIds ? new Set(postIds) : null;
+    if (filterSet && filterSet.size === 0) return [];
+    const list = Array.from(this.comments.values());
+    return filterSet ? list.filter((c) => filterSet.has(c.postId)) : list;
+  }
+
+  async listFavoritesForPosts(postIds?: string[]): Promise<FavoriteRecord[]> {
+    const filterSet = postIds ? new Set(postIds) : null;
+    if (filterSet && filterSet.size === 0) return [];
+    const list = Array.from(this.favorites.values());
+    return filterSet ? list.filter((f) => filterSet.has(f.postId)) : list;
+  }
+
+  async listEngagementEvents(
+    options: { postIds?: string[]; eventTypes?: EngagementEventRecord["eventType"][] } = {},
+  ): Promise<EngagementEventRecord[]> {
+    const postSet = options.postIds ? new Set(options.postIds) : null;
+    if (postSet && postSet.size === 0) return [];
+    const typeSet = options.eventTypes ? new Set(options.eventTypes) : null;
+    if (typeSet && typeSet.size === 0) return [];
+    return Array.from(this.engagementEvents.values()).filter((e) => {
+      if (postSet && !postSet.has(e.postId)) return false;
+      if (typeSet && !typeSet.has(e.eventType)) return false;
+      return true;
+    });
+  }
+
+  async listAllFollows(): Promise<FollowRecord[]> {
+    return Array.from(this.follows.values());
   }
 }

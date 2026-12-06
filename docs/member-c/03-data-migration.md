@@ -77,3 +77,18 @@
   - 创建 `cs_admin_accounts` 表（`id`, `username`, `password_hash`, `user_id -> cs_users(user_id)`, `is_active`, `failed_login_attempts`, `locked_until`, `token_version`, `last_login_at`, `password_changed_at`, `created_by`, `created_at`, `updated_at`）。
   - 创建不区分大小写唯一索引 `cs_admin_accounts_username_lower_uidx` 及 `user_id` 唯一外键，开启 RLS 并仅放行 `service_role`。
 - **回滚脚本**：[20261205_member_c_admin_auth_down.sql](file:///d:/Donghua%20documents/machine%20learning/大作业/colorsense/db/migrations/20261205_member_c_admin_auth_down.sql)（仅删除 `cs_admin_accounts`，不删除 `cs_users` 与社区数据）。
+
+---
+
+## 6. 第三轮新增：C10 多套人设与统计索引增量迁移
+
+> ⚠️ **注意**：本轮同样未对远程 CloudBase 数据库执行 DDL 写入，需按第 3 节相同流程在确认目标环境后执行。
+
+- **正向脚本**：[20261206_member_c_c10_up.sql](file:///d:/Donghua%20documents/machine%20learning/大作业/colorsense/db/migrations/20261206_member_c_c10_up.sql)
+  - 幂等确保 `cs_users.active_persona_id uuid` 存在。
+  - 新建 `cs_creator_personas` 表（`id`, `user_id -> cs_users(user_id) on delete cascade`, `name` 1..40 约束, `description`, `persona jsonb`, `is_default`, `created_at`, `updated_at`），并创建部分唯一索引 `cs_creator_personas_user_default_uidx`（`where is_default = true`）及 `cs_creator_personas_user_updated_idx`。
+  - 幂等回填：为 `cs_users.persona` 非空且尚未存在人设记录的用户自动生成 1 条 `"默认创作人设"`（`is_default = true`），并回填 `cs_users.active_persona_id`。
+  - 新增时间范围统计索引：`cs_engagement_events_type_created_idx`、`cs_post_likes_post_created_idx`、`cs_post_favorites_post_created_idx`、`cs_post_comments_post_created_idx`、`cs_users_created_at_idx`。
+  - 对 `cs_creator_personas` 开启 RLS 并仅放行 `service_role`。
+- **回滚脚本**：[20261206_member_c_c10_down.sql](file:///d:/Donghua%20documents/machine%20learning/大作业/colorsense/db/migrations/20261206_member_c_c10_down.sql)
+  - 删除表前先将每个用户的当前活跃人设（或默认人设）JSON 回写至 `cs_users.persona` 防止丢失编辑数据；重置 `cs_users.active_persona_id = null`；仅删除 `cs_creator_personas` 与 C10 新增索引，绝不触碰 `cs_users`、`cs_community_posts`、`cs_post_likes`、`cs_post_comments` 或任何 A/B/D 及 C01–C09 表。

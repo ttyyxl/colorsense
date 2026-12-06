@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 import {
+  DEFAULT_CREATOR_PERSONA,
   DEFAULT_PRIVACY_SETTINGS,
+  type AnalyticsTimeRange,
   type CommunityFeedQuery,
   type FeedTab,
   type PostSourceType,
@@ -106,27 +108,47 @@ export const profilePatchSchema = z
   })
   .strict();
 
+export const creatorPersonaFieldsSchema = z.object({
+  positioning: z.array(z.string().trim().min(1).max(32)).max(8).default([]),
+  customPositioning: z.string().trim().max(40).optional(),
+  audienceGoals: z.array(z.string().trim().min(1).max(32)).max(8).default([]),
+  customAudienceGoal: z.string().trim().max(40).optional(),
+  visualPreferences: z.array(z.string().trim().min(1).max(32)).max(8).default([]),
+  customVisualPreference: z.string().trim().max(40).optional(),
+  compositionPreference: z.string().trim().max(60).optional(),
+  copyTone: z.string().trim().max(40).optional(),
+  copyLanguage: z.string().trim().max(30).optional(),
+  copyLength: z.enum(["short", "medium", "long"]).optional(),
+  commonWords: z.array(z.string().trim().min(1).max(24)).max(20).default([]),
+  forbiddenWords: z.array(z.string().trim().min(1).max(24)).max(20).default([]),
+  publishPlatforms: z.array(z.string().trim().min(1).max(30)).max(10).default([]),
+  defaultSpec: z.string().trim().max(40).optional(),
+  defaultDisplayMode: z.string().trim().max(40).optional(),
+});
+
+export const creatorPersonaCreateSchema = z
+  .object({
+    name: z.string().trim().min(1, "人设名称不能为空").max(40, "人设名称最多 40 个字符"),
+    description: z.string().trim().max(200, "人设说明最多 200 个字符").default(""),
+    persona: creatorPersonaFieldsSchema.default(() => ({ ...DEFAULT_CREATOR_PERSONA })),
+    isDefault: z.boolean().optional(),
+    setActive: z.boolean().optional(),
+  })
+  .strict();
+
+export const creatorPersonaPatchSchema = z
+  .object({
+    name: z.string().trim().min(1, "人设名称不能为空").max(40, "人设名称最多 40 个字符").optional(),
+    description: z.string().trim().max(200, "人设说明最多 200 个字符").optional(),
+    persona: creatorPersonaFieldsSchema.optional(),
+    isDefault: z.boolean().optional(),
+    setActive: z.boolean().optional(),
+  })
+  .strict();
+
 export const personaPutSchema = z.object({
   personaSkipped: z.boolean().optional(),
-  persona: z
-    .object({
-      positioning: z.array(z.string().trim().min(1).max(32)).max(8).default([]),
-      customPositioning: z.string().trim().max(40).optional(),
-      audienceGoals: z.array(z.string().trim().min(1).max(32)).max(8).default([]),
-      customAudienceGoal: z.string().trim().max(40).optional(),
-      visualPreferences: z.array(z.string().trim().min(1).max(32)).max(8).default([]),
-      customVisualPreference: z.string().trim().max(40).optional(),
-      compositionPreference: z.string().trim().max(60).optional(),
-      copyTone: z.string().trim().max(40).optional(),
-      copyLanguage: z.string().trim().max(30).optional(),
-      copyLength: z.enum(["short", "medium", "long"]).optional(),
-      commonWords: z.array(z.string().trim().min(1).max(24)).max(20).default([]),
-      forbiddenWords: z.array(z.string().trim().min(1).max(24)).max(20).default([]),
-      publishPlatforms: z.array(z.string().trim().min(1).max(30)).max(10).default([]),
-      defaultSpec: z.string().trim().max(40).optional(),
-      defaultDisplayMode: z.string().trim().max(40).optional(),
-    })
-    .optional(),
+  persona: creatorPersonaFieldsSchema.optional(),
   privacySettings: z
     .object({
       noFace: z.boolean().default(DEFAULT_PRIVACY_SETTINGS.noFace),
@@ -247,6 +269,21 @@ export const recreationEventSchema = z.object({
   actorUid: z.string().trim().min(1).max(128).optional(),
   recreationId: z.string().trim().max(128).optional(),
 });
+
+const VALID_ANALYTICS_RANGES: readonly AnalyticsTimeRange[] = ["7d", "30d", "90d", "all"];
+
+export function parseAnalyticsRange(
+  raw: string | null | undefined,
+): { ok: true; range: AnalyticsTimeRange } | { ok: false; error: "INVALID_RANGE" } {
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return { ok: true, range: "30d" };
+  }
+  const normalized = raw.trim().toLowerCase() as AnalyticsTimeRange;
+  if (!VALID_ANALYTICS_RANGES.includes(normalized)) {
+    return { ok: false, error: "INVALID_RANGE" };
+  }
+  return { ok: true, range: normalized };
+}
 
 const VALID_FEEDS: readonly FeedTab[] = ["recommended", "same_season", "latest", "hot", "following"];
 
