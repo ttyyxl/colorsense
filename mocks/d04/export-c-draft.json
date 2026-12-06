@@ -1,0 +1,35 @@
+{
+  "mock": true,
+  "note": "仅离线契约样例，非真实数据库或媒体持久化回执",
+  "data": {
+    "target": "C",
+    "readiness": "pending_integration",
+    "reason": "C投稿请使用成品图上传确认流程；此内部草案不含媒体，不能直接提交",
+    "publicationDraft": {
+      "source": {
+        "type": "composition",
+        "id": "00000000-0000-4000-8000-000000000004",
+        "version": 1
+      },
+      "sourceMark": "D_COMPOSITION",
+      "ownerUserId": "mock-user-1",
+      "title": "D04演示布局",
+      "coverResourceId": null,
+      "mediaResourceIds": [],
+      "captionSnapshot": "",
+      "requestedVisibility": "private",
+      "itemsSummary": [
+        {
+          "itemId": "mock-item-top",
+          "category": "top",
+          "ownership": "owned"
+        },
+        {
+          "itemId": "mock-item-bottom",
+          "category": "bottom",
+          "ownership": "wishlist"
+        }
+      ]
+    }
+  }
+}

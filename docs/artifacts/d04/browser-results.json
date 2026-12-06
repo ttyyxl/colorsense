@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-06",
+  "page": "http://127.0.0.1:3000/studio",
+  "databaseReady": false,
+  "saveDialog": "preview/name/cancel/config check present; confirm disabled",
+  "cancelPreservesUnsaved": true,
+  "library": "blocked with explicit migration/config message; no mock saved rows",
+  "handoff": "B/C pending; actual publication disabled",
+  "localBackground": "explicit checkbox warns image will not persist",
+  "mobileViewport": "390x844",
+  "realDatabaseTest": "NOT RUN: awaiting user-executed SQL and readiness confirmation",
+  "viewportRestored": true
+}

@@ -1,0 +1,81 @@
+{
+  "mock": true,
+  "data": {
+    "mock-resource-top": {
+      "src": "/mock/d02/top.svg",
+      "transparent": true
+    },
+    "mock-resource-bottom": {
+      "src": "/mock/d02/bottom.svg",
+      "transparent": true
+    },
+    "mock-resource-shirt-blue": {
+      "src": "/mock/d02/shirt-blue.svg",
+      "transparent": true
+    },
+    "mock-resource-knit-sage": {
+      "src": "/mock/d02/knit-sage.svg",
+      "transparent": true
+    },
+    "mock-resource-shirt-cream": {
+      "src": "/mock/d02/shirt-cream.svg",
+      "transparent": true
+    },
+    "mock-resource-knit-rose": {
+      "src": "/mock/d02/knit-rose.svg",
+      "transparent": true
+    },
+    "mock-resource-shirt-navy": {
+      "src": "/mock/d02/shirt-navy.svg",
+      "transparent": true
+    },
+    "mock-resource-knit-oat": {
+      "src": "/mock/d02/knit-oat.svg",
+      "transparent": false
+    },
+    "mock-resource-trousers-charcoal": {
+      "src": "/mock/d02/trousers-charcoal.svg",
+      "transparent": true
+    },
+    "mock-resource-trousers-ivory": {
+      "src": "/mock/d02/trousers-ivory.svg",
+      "transparent": true
+    },
+    "mock-resource-coat-sand": {
+      "src": "/mock/d02/coat-sand.svg",
+      "transparent": true
+    },
+    "mock-resource-coat-grey": {
+      "src": "/mock/d02/coat-grey.svg",
+      "transparent": true
+    },
+    "mock-resource-dress-green": {
+      "src": "/mock/d02/dress-green.svg",
+      "transparent": true
+    },
+    "mock-resource-dress-apricot": {
+      "src": "/mock/d02/dress-apricot.svg",
+      "transparent": true
+    },
+    "mock-resource-loafers": {
+      "src": "/mock/d02/loafers.svg",
+      "transparent": true
+    },
+    "mock-resource-sneakers": {
+      "src": "/mock/d02/sneakers.svg",
+      "transparent": true
+    },
+    "mock-resource-bag-brown": {
+      "src": "/mock/d02/bag-brown.svg",
+      "transparent": true
+    },
+    "mock-resource-bag-butter": {
+      "src": "/mock/d02/bag-butter.svg",
+      "transparent": true
+    },
+    "mock-resource-scarf": {
+      "src": "/mock/d02/scarf.svg",
+      "transparent": true
+    }
+  }
+}

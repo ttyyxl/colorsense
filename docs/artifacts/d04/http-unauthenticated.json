@@ -1,0 +1,41 @@
+{
+  "mode": "actual local Next HTTP without bearer; no database queries",
+  "results": [
+    {
+      "method": "GET",
+      "path": "",
+      "status": 401,
+      "code": "AUTH_REQUIRED"
+    },
+    {
+      "method": "POST",
+      "path": "",
+      "status": 401,
+      "code": "AUTH_REQUIRED"
+    },
+    {
+      "method": "GET",
+      "path": "/00000000-0000-4000-8000-000000000004",
+      "status": 401,
+      "code": "AUTH_REQUIRED"
+    },
+    {
+      "method": "PATCH",
+      "path": "/00000000-0000-4000-8000-000000000004",
+      "status": 401,
+      "code": "AUTH_REQUIRED"
+    },
+    {
+      "method": "DELETE",
+      "path": "/00000000-0000-4000-8000-000000000004",
+      "status": 401,
+      "code": "AUTH_REQUIRED"
+    },
+    {
+      "method": "GET",
+      "path": "/00000000-0000-4000-8000-000000000004/export?target=B",
+      "status": 401,
+      "code": "AUTH_REQUIRED"
+    }
+  ]
+}
