@@ -2,10 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { PenLine } from "lucide-react";
 import { FooterGradient } from "@/components/home/FooterGradient";
 import { Navbar } from "@/components/Navbar";
 import { useAuth } from "@/lib/useAuth";
 import { fetchCommunityFeed, submitCommunityPost } from "@/lib/client/member-c";
+import { consumeCommunityHandoff } from "@/lib/client/community-handoff";
+import { buildCreateHref } from "@/lib/create-workbench";
 import {
   clearPublishDraft,
   loadPublishDraft,
@@ -33,6 +36,9 @@ export default function CommunityPublishPage() {
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
   const [pendingFilesNotice, setPendingFilesNotice] = useState(false);
   const [draftHydratedForUid, setDraftHydratedForUid] = useState<string | null>(null);
+  // B01：创作工作台 → 发布页的一次性文案接力提示与消费去重。
+  const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
+  const [handoffConsumedForUid, setHandoffConsumedForUid] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -134,6 +140,21 @@ export default function CommunityPublishPage() {
     setDraftHydratedForUid(uid);
   }, [authLoading, isAuthenticated, uid, draftHydratedForUid]);
 
+  // B01：消费创作工作台接力的一次性文案。
+  // 仅在本账号草稿恢复完成后执行，且只注入空正文，避免覆盖用户已在写的内容；
+  // consumeCommunityHandoff 读取后立即删除，StrictMode 双调用也不会重复带入。
+  useEffect(() => {
+    if (authLoading || !isAuthenticated || !uid) return;
+    if (draftHydratedForUid !== uid || handoffConsumedForUid === uid) return;
+    setHandoffConsumedForUid(uid);
+    const handoff = consumeCommunityHandoff();
+    if (!handoff) return;
+    if (!content.trim()) {
+      setContent(handoff);
+      setHandoffNotice("已从创作工作台带入你写好的文案，可继续编辑后发布。");
+    }
+  }, [authLoading, isAuthenticated, uid, draftHydratedForUid, handoffConsumedForUid, content]);
+
   // Debounced per-UID draft save (strips any blob/base64, records pending local files flag).
   useEffect(() => {
     if (authLoading || !isAuthenticated || !uid || draftHydratedForUid !== uid || submittedPost) {
@@ -233,6 +254,7 @@ export default function CommunityPublishPage() {
     setIsAiGenerated(false);
     setAllowRecreation(false);
     setRestoredNotice(null);
+    setHandoffNotice(null);
     setPendingFilesNotice(false);
     setErrorMessage(null);
     refreshIdempotencyKey();
@@ -395,18 +417,27 @@ export default function CommunityPublishPage() {
               选图、写几句心得、加个标签即可投稿，无需填写繁琐参数
             </p>
           </div>
-          <Link
-            href="/community"
-            className="inline-flex min-h-[40px] items-center rounded-full border border-[#81bfe9]/34 bg-white/75 px-4 text-xs font-semibold text-[#181698] hover:bg-white"
-          >
-            返回社区
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href={buildCreateHref({ source: "community", mode: "manual" })}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#181698] px-4 text-xs font-semibold text-white hover:bg-[#2320b8]"
+            >
+              <PenLine className="h-3.5 w-3.5" />去创作
+            </Link>
+            <Link
+              href="/community"
+              className="inline-flex min-h-[40px] items-center rounded-full border border-[#81bfe9]/34 bg-white/75 px-4 text-xs font-semibold text-[#181698] hover:bg-white"
+            >
+              返回社区
+            </Link>
+          </div>
         </div>
 
-        {(restoredNotice || pendingFilesNotice) && (
+        {(restoredNotice || handoffNotice || pendingFilesNotice) && (
           <div className="glass-card mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-xs text-[#667694]">
             <div className="space-y-0.5">
               {restoredNotice && <p className="font-semibold text-[#181698]">{restoredNotice}</p>}
+              {handoffNotice && <p className="font-semibold text-emerald-700">{handoffNotice}</p>}
               {pendingFilesNotice && (
                 <p className="text-amber-700">
                   上次离开前有未完成上传的本地图片，请重新从本地选择后再提交。

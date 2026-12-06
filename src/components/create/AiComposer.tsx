@@ -1,0 +1,135 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Loader2, Sparkles } from "lucide-react";
+import { StyleImageCard } from "@/components/StyleImageCard";
+import { listUserDiagnoses } from "@/lib/client/diagnoses";
+import { filterGeneratableDiagnoses, selectInitialDiagnosis } from "@/lib/create-workbench";
+import { SEASONS } from "@/lib/seasons";
+import type { Diagnosis } from "@/lib/types";
+
+interface AiComposerProps {
+  /** 仅在 AI 标签页激活时才加载诊断记录，避免进入工作台就请求所有资源。 */
+  active: boolean;
+  preferredDiagnosisId?: string;
+  /** 选中态由父组件持有，便于工作台保存/载入草稿时读写。 */
+  selectedId: string | null;
+  onSelectedIdChange: (id: string | null) => void;
+  onSwitchToManual: () => void;
+}
+
+/**
+ * AI 形象图卡模式：复用现有 StyleImageCard（含缓存、付费请求防重、照片同意与错误处理）。
+ * 不提供提示词/数量/比例等参数，这些属于 B02。
+ */
+export function AiComposer({
+  active,
+  preferredDiagnosisId,
+  selectedId,
+  onSelectedIdChange,
+  onSwitchToManual,
+}: AiComposerProps) {
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [records, setRecords] = useState<Diagnosis[]>([]);
+
+  useEffect(() => {
+    if (!active || state !== "idle") return;
+    let cancelled = false;
+    setState("loading");
+    listUserDiagnoses()
+      .then((list) => {
+        if (cancelled) return;
+        const usable = filterGeneratableDiagnoses(list);
+        setRecords(usable);
+        // 仅在父组件尚未指定选中项时自动选择（入口 query 或草稿载入已指定则不覆盖）。
+        if (!selectedId) {
+          const selection = selectInitialDiagnosis(usable, preferredDiagnosisId);
+          onSelectedIdChange(selection.diagnosis?.id ?? null);
+        }
+        setState("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, state]);
+
+  const selected = useMemo(
+    () => records.find((item) => item.id === selectedId) ?? records[0] ?? null,
+    [records, selectedId],
+  );
+
+  // 入口/草稿指定的诊断不可用（已删除或需重拍）时提示，但不阻断自由选择。
+  const preferredMissing =
+    state === "ready" &&
+    Boolean(preferredDiagnosisId) &&
+    records.length > 0 &&
+    !records.some((record) => record.id === preferredDiagnosisId);
+
+  if (state === "idle" || state === "loading") {
+    return (
+      <p className="flex items-center gap-2 rounded-2xl border border-[#81bfe9]/20 bg-white/60 px-5 py-8 text-sm text-slate-500">
+        <Loader2 className="h-4 w-4 animate-spin" />正在读取诊断记录...
+      </p>
+    );
+  }
+
+  if (state === "error") {
+    return (
+      <div className="rounded-2xl border border-[#81bfe9]/20 bg-white/60 px-5 py-8 text-sm text-slate-500">
+        诊断记录读取失败，你仍可使用普通图文模式自由创作。
+      </div>
+    );
+  }
+
+  if (!selected) {
+    return (
+      <div className="space-y-4 rounded-2xl border border-dashed border-[#81bfe9]/35 bg-white/60 px-5 py-8 text-center">
+        <p className="text-sm text-slate-500">完成一次季型诊断后，即可生成个人形象分析图卡。</p>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link href="/upload" className="inline-flex items-center gap-2 rounded-xl bg-[#181698] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2320b8]">
+            <Sparkles className="h-4 w-4" />去诊断
+          </Link>
+          <button
+            type="button"
+            onClick={onSwitchToManual}
+            className="rounded-xl border border-[#81bfe9]/30 bg-white px-4 py-2 text-sm font-semibold text-[#181698] hover:bg-[#eef6ff]"
+          >
+            先用普通图文创作
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-[#81bfe9]/20 bg-white/60 p-4">
+        <label htmlFor="create-diagnosis" className="mb-2 block text-sm font-semibold text-slate-700">选择诊断记录</label>
+        <select
+          id="create-diagnosis"
+          value={selected.id}
+          onChange={(event) => onSelectedIdChange(event.target.value)}
+          className="w-full rounded-xl border border-[#81bfe9]/25 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-[#578af4]"
+        >
+          {records.map((record) => (
+            <option key={record.id} value={record.id}>
+              {SEASONS[record.seasonType]?.name ?? record.seasonType} · {new Date(record.createdAt).toLocaleDateString("zh-CN")}
+            </option>
+          ))}
+        </select>
+        {preferredMissing && (
+          <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-700">
+            入口指定的诊断记录不可用（可能已删除或需要重拍），已为你选择其他可用记录。
+          </p>
+        )}
+        <p className="mt-2 text-xs text-slate-400">生成由你点击触发，不会自动发起付费请求；图片为 AI 生成内容。</p>
+      </div>
+      <StyleImageCard key={selected.id} diagnosis={selected} />
+    </div>
+  );
+}

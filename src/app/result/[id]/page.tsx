@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import { FooterGradient } from "@/components/home/FooterGradient"; // Import FooterGradient
 import { motion } from "framer-motion"; // Import motion
 import { Sparkles } from "lucide-react";
+import { buildCreateHref } from "@/lib/create-workbench";
 import { DiagnosisStatusNotice } from "@/components/DiagnosisStatusNotice";
 import { presentationForStatus, resolveSeasonScoreView, splitReasons } from "@/lib/diagnosis-status-ui";
 import { isAdvancedFusionDiagnosis } from "@/lib/diagnosis-types";
@@ -247,6 +248,12 @@ export default function ResultPage({ params }: ResultPageProps) {
                     </div>
                   </section>
                   <StyleImageCard diagnosis={diagnosis} />
+                  <Link
+                    href={buildCreateHref({ source: "result", mode: "ai", diagnosisId: diagnosis.id })}
+                    className="mt-4 inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-50"
+                  >
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />进入创作工作台
+                  </Link>
                   {diagnosis.doubaoAdvice && (
                     <div className="mt-5 border-t border-slate-200/70 pt-5">
                       <DoubaoAdviceSection

@@ -25,6 +25,7 @@ import { useAuth } from "@/lib/useAuth";
 const navItems = [
   { href: "/", label: "返回首页" },
   { href: "/community", label: "美学社区" },
+  { href: "/create", label: "创作工作台" },
   { href: "/upload", label: "开始诊断" },
   { href: "/wardrobe", label: "我的衣橱" },
   { href: "/history", label: "历史记录" },

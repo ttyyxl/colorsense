@@ -18,7 +18,9 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loading && !authorized) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      // 保留完整 query，避免登录后丢失创作入口等页面的上下文参数。
+      const search = typeof window === "undefined" ? "" : window.location.search;
+      router.replace(`/login?next=${encodeURIComponent(`${pathname}${search}`)}`);
     }
   }, [authorized, loading, pathname, router]);
 
