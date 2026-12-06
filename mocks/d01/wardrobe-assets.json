@@ -1,0 +1,23 @@
+{
+  "mock": true,
+  "data": [
+    {
+      "itemId": "mock-item-top",
+      "ownerUserId": "mock-user-1",
+      "name": "测试白衬衫",
+      "category": "top",
+      "resourceId": "mock-resource-top",
+      "ownership": "owned",
+      "status": "active"
+    },
+    {
+      "itemId": "mock-item-bottom",
+      "ownerUserId": "mock-user-1",
+      "name": "测试蓝色下装",
+      "category": "bottom",
+      "resourceId": "mock-resource-bottom",
+      "ownership": "wishlist",
+      "status": "active"
+    }
+  ]
+}

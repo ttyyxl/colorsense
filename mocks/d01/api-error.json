@@ -1,0 +1,15 @@
+{
+  "mock": true,
+  "data": {
+    "success": false,
+    "error": {
+      "code": "FORBIDDEN",
+      "message": "无权执行此操作",
+      "retryable": false
+    },
+    "meta": {
+      "requestId": "req_00000000-0000-4000-8000-000000000002",
+      "apiVersion": "1.0"
+    }
+  }
+}

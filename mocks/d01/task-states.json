@@ -1,0 +1,33 @@
+{
+  "mock": true,
+  "data": [
+    {
+      "taskId": "mock-task-0",
+      "status": "queued"
+    },
+    {
+      "taskId": "mock-task-1",
+      "status": "processing"
+    },
+    {
+      "taskId": "mock-task-2",
+      "status": "partial_success"
+    },
+    {
+      "taskId": "mock-task-3",
+      "status": "success"
+    },
+    {
+      "taskId": "mock-task-4",
+      "status": "failed"
+    },
+    {
+      "taskId": "mock-task-5",
+      "status": "cancelled"
+    },
+    {
+      "taskId": "mock-task-6",
+      "status": "unknown"
+    }
+  ]
+}

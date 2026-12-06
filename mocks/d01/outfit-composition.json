@@ -1,0 +1,52 @@
+{
+  "mock": true,
+  "data": {
+    "compositionId": "mock-composition-1",
+    "ownerUserId": "mock-user-1",
+    "name": "测试蓝白搭配",
+    "canvas": {
+      "width": 1080,
+      "height": 1350,
+      "background": "#F6F4EF",
+      "canvasVersion": 1
+    },
+    "items": [
+      {
+        "itemId": "mock-item-top",
+        "category": "top",
+        "resourceId": "mock-resource-top",
+        "x": 540,
+        "y": 300,
+        "width": 400,
+        "height": 500,
+        "scale": 1,
+        "rotation": 0,
+        "zIndex": 1,
+        "visible": true,
+        "locked": false,
+        "ownership": "owned"
+      },
+      {
+        "itemId": "mock-item-bottom",
+        "category": "bottom",
+        "resourceId": "mock-resource-bottom",
+        "x": 540,
+        "y": 850,
+        "width": 400,
+        "height": 500,
+        "scale": 1,
+        "rotation": 0,
+        "zIndex": 2,
+        "visible": true,
+        "locked": false,
+        "ownership": "wishlist"
+      }
+    ],
+    "coverResourceId": "mock-resource-cover",
+    "previewResourceId": "mock-resource-preview",
+    "version": 1,
+    "status": "active",
+    "createdAt": "2026-12-05T00:00:00Z",
+    "updatedAt": "2026-12-05T00:00:00Z"
+  }
+}

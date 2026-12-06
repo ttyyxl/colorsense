@@ -1,0 +1,50 @@
+{
+  "mock": true,
+  "data": [
+    {
+      "publicationId": "mock-distribution-0",
+      "platform": "xiaohongshu",
+      "status": "draft"
+    },
+    {
+      "publicationId": "mock-distribution-1",
+      "platform": "xiaohongshu",
+      "status": "pending_auth"
+    },
+    {
+      "publicationId": "mock-distribution-2",
+      "platform": "xiaohongshu",
+      "status": "pending_user_action"
+    },
+    {
+      "publicationId": "mock-distribution-3",
+      "platform": "xiaohongshu",
+      "status": "exported"
+    },
+    {
+      "publicationId": "mock-distribution-4",
+      "platform": "xiaohongshu",
+      "status": "submitting"
+    },
+    {
+      "publicationId": "mock-distribution-5",
+      "platform": "xiaohongshu",
+      "status": "reviewing"
+    },
+    {
+      "publicationId": "mock-distribution-6",
+      "platform": "xiaohongshu",
+      "status": "published"
+    },
+    {
+      "publicationId": "mock-distribution-7",
+      "platform": "xiaohongshu",
+      "status": "failed"
+    },
+    {
+      "publicationId": "mock-distribution-8",
+      "platform": "xiaohongshu",
+      "status": "unknown"
+    }
+  ]
+}
