@@ -1,7 +1,7 @@
 import { OutfitCompositionSchema } from "../../shared/compositions";
 import { ApiError } from "../../shared/api-types";
 import type { SavedComposition } from "./contracts";
-/** 本轮无真实资源授权解析器。只输出无媒体的演示布局，不泄露未授权资源引用。 */
+/** B用途授权尚未接通；私人图片持久化不等于获得AI/公开用途权限。 */
 export function exportComposition(saved: SavedComposition, target: "B" | "C") {
     if (saved.status !== "active")
         throw new ApiError("RESOURCE_UNAVAILABLE");
@@ -9,7 +9,7 @@ export function exportComposition(saved: SavedComposition, target: "B" | "C") {
         throw new ApiError("FORBIDDEN");
     const s = saved.snapshot;
     if (target === "B")
-        return { target, readiness: "pending_integration", reason: "演示素材不可作为授权AI参考；封面和预览存储未接入", composition: OutfitCompositionSchema.parse({
+        return { target, readiness: "pending_integration", reason: s.media ? "演示素材不可作为授权AI参考；私人封面与预览的B用途授权尚未接通" : "演示素材不可作为授权AI参考；封面和预览存储未接入", composition: OutfitCompositionSchema.parse({
                 compositionId: saved.compositionId, ownerUserId: saved.ownerUserId, name: saved.name,
                 canvas: { width: s.canvasWidth, height: s.canvasHeight, background: s.backgroundColor, canvasVersion: s.canvasSchemaVersion },
                 items: s.items.map(({ itemId, category, x, y, width, height, scale, rotation, zIndex, visible, locked, ownership }) => ({ itemId, category, resourceId: null, x, y, width, height, scale, rotation, zIndex, visible, locked, ownership })),

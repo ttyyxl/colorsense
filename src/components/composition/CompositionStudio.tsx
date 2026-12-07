@@ -100,7 +100,7 @@ function ReadyStudio({ wardrobe: providerWardrobe }: { wardrobe: WardrobeSnapsho
       )}
       <div className={styles.workspace + " glass-card-strong rounded-[28px] p-3 sm:p-5"}>
         <div className={styles.toolbar + " glass-card mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3"}>
-          <div className="min-w-0 max-w-full"><h2 className="break-words text-sm font-semibold">{compositionTitle} · LOOK 01</h2><p role="status" className="mt-1 text-xs text-slate-500">{dirty ? "当前作品尚未保存" : state.saved ? "布局已保存（图片存储未完成）" : "从衣橱选一件，开始本次创作"}</p></div>
+          <div className="min-w-0 max-w-full"><h2 className="break-words text-sm font-semibold">{compositionTitle} · LOOK 01</h2><p role="status" className="mt-1 text-xs text-slate-500">{dirty ? "当前作品尚未保存" : state.saved ? "当前布局已保存，图片请查看最近保存版本" : "从衣橱选一件，开始本次创作"}</p></div>
           <div className="flex max-w-full flex-wrap gap-2 text-xs">
             <button type="button" disabled={!state.past.length} onClick={() => dispatch({ type: "undo" })} className="inline-flex rounded-full bg-slate-100 px-4 py-2 disabled:opacity-30"><Undo2 className="h-3.5 w-3.5" />撤销</button>
             <button type="button" disabled={!state.future.length} onClick={() => dispatch({ type: "redo" })} className="inline-flex rounded-full bg-slate-100 px-4 py-2 disabled:opacity-30"><Redo2 className="h-3.5 w-3.5" />重做</button>
@@ -133,7 +133,7 @@ function ReadyStudio({ wardrobe: providerWardrobe }: { wardrobe: WardrobeSnapsho
             </div>}
             {!activeItem && <p className="mt-4 rounded-xl bg-blue-50/70 p-4 text-xs leading-6 text-slate-500">尚未选中素材。点击画布中的服装或左侧下方的图层卡片，开始调整；也可以直接设置画布背景。</p>}
             <BackgroundSettings canvas={canvas} dispatch={dispatch} />
-            <p className="mt-5 text-[11px] leading-5 text-slate-400">布局保存与恢复使用云端作品库；图片存储未接入。离开前请留意未保存提醒。</p>
+            <p className="mt-5 text-[11px] leading-5 text-slate-400">布局与私人封面、预览可保存至云端；本地背景图片暂不持久化。离开前请留意未保存提醒。</p>
           </aside>
         </div>
         <div className="mx-2 mb-1 mt-6 border-t border-[#edf0f3] pt-6 sm:mx-3">

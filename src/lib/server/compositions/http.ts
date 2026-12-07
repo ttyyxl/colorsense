@@ -47,6 +47,8 @@ export function endpoint(handler: (uid: string, requestId: string) => Promise<un
 export function validId(value: string) { if (!z.uuid().safeParse(value).success)
     throw new ApiError("VALIDATION_ERROR"); return value; }
 export async function validateAssets(snapshot: Snapshot, previous?: Snapshot) {
+    // Existing JSON APIs cannot attach caller-selected media. Only the media save orchestrator binds uploads.
+    if (snapshot.media || snapshot.cover.status !== "unavailable") throw new ApiError("FORBIDDEN");
     const catalog = await demoWardrobeProvider.load(new AbortController().signal);
     for (const item of snapshot.items) {
         const asset = catalog.assets.find(a => a.itemId === item.itemId);
