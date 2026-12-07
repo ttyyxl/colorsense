@@ -72,10 +72,13 @@ function buildQuery(options: QueryOptions) {
   return query ? `?${query}` : "";
 }
 
+export const PG_FETCH_TIMEOUT_MS = 15_000;
+
 interface RequestOptions {
   method?: string;
   body?: unknown;
   prefer?: string[];
+  timeoutMs?: number;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -98,6 +101,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     cache: "no-store",
+    signal: AbortSignal.timeout(options.timeoutMs ?? PG_FETCH_TIMEOUT_MS),
   });
 
   const text = await response.text();

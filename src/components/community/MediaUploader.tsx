@@ -103,6 +103,7 @@ export function MediaUploader({
       }>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open("POST", "/api/community/media/upload", true);
+        xhr.timeout = 150_000;
         xhr.setRequestHeader("Authorization", `Bearer ${token}`);
 
         xhr.upload.onprogress = (event) => {
@@ -115,6 +116,10 @@ export function MediaUploader({
                 : item,
             ),
           );
+        };
+
+        xhr.ontimeout = () => {
+          reject(new Error("图片上传超时（超过 150 秒），已保留当前表单内容，请确认网络稳定后手动重试。"));
         };
 
         xhr.onerror = () => {

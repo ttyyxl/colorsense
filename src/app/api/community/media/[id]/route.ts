@@ -6,7 +6,12 @@ import {
   getCommunityMediaStorage,
   isValidCommunityMediaId,
 } from "@/lib/server/member-c/media-storage";
-import { getMemberCStore, getOptionalMemberCUser } from "@/lib/server/member-c/runtime";
+import {
+  getMemberCService,
+  getMemberCStore,
+  getOptionalMemberCUser,
+  requireMemberCUser,
+} from "@/lib/server/member-c/runtime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,8 +34,9 @@ export async function GET(
     }
 
     const mediaId = rawId.toLowerCase();
-    const loaded = await getCommunityMediaStorage().getObject(mediaId);
-    if (!loaded) {
+    const storage = getCommunityMediaStorage();
+    const meta = await storage.getMetadata(mediaId);
+    if (!meta) {
       throw new MemberCError(404, "MEDIA_NOT_FOUND", "图片资源不存在或已被移除。");
     }
 
@@ -74,7 +80,7 @@ export async function GET(
       // Newly uploaded unattached draft OR pending/rejected/hidden/removed post media:
       // strictly restricted to asset owner, referencing post author, or authorized moderator/admin.
       if (viewer) {
-        const isOwner = viewer.uid === loaded.meta.ownerUid;
+        const isOwner = viewer.uid === meta.ownerUid;
         const isPostAuthor = referencingPosts.some((post) => post.uid === viewer.uid);
         allowed = isModerator || isOwner || isPostAuthor;
       }
@@ -82,6 +88,11 @@ export async function GET(
 
     if (!allowed) {
       throw new MemberCError(403, "MEDIA_FORBIDDEN", "该图片尚未审核公开，仅作者与审核人员可查看。");
+    }
+
+    const loaded = await storage.getObject(mediaId);
+    if (!loaded) {
+      throw new MemberCError(404, "MEDIA_NOT_FOUND", "图片资源不存在或已被移除。");
     }
 
     return new NextResponse(new Uint8Array(loaded.buffer), {
@@ -96,6 +107,20 @@ export async function GET(
           : "private, no-store, no-cache, must-revalidate",
       },
     });
+  } catch (error) {
+    return handleMemberCApiError("api/community/media/[id]", error);
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: { id: string } },
+) {
+  try {
+    const actor = await requireMemberCUser();
+    const rawId = decodeURIComponent(context.params.id ?? "").trim();
+    const result = await getMemberCService().deleteCommunityMediaAsset(rawId, actor);
+    return NextResponse.json({ success: true, ...result }, { status: 200 });
   } catch (error) {
     return handleMemberCApiError("api/community/media/[id]", error);
   }

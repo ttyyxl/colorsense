@@ -390,7 +390,7 @@ export default function PersonalCenterPage() {
               查看投稿审核进度、管理收藏灵感与查看互动通知。
             </p>
             <Link
-              href="/login?redirect=/me"
+              href="/login?next=/me"
               className="mt-6 inline-flex min-h-[44px] items-center rounded-full bg-[#578af4] px-6 text-sm font-semibold text-white shadow-[0_14px_30px_rgba(87,138,244,0.24)] hover:bg-[#181698]"
             >
               立即登录
@@ -854,17 +854,19 @@ export default function PersonalCenterPage() {
                                 <div
                                   key={pt.date}
                                   title={`${pt.date}: ${val}`}
-                                  className="group flex min-w-[10px] flex-1 flex-col items-center justify-end gap-1"
+                                  className="group flex h-full min-w-[10px] flex-1 flex-col items-center justify-end gap-1"
                                 >
                                   <span className="text-[9px] font-semibold text-[#578af4] opacity-0 transition group-hover:opacity-100">
                                     {val}
                                   </span>
-                                  <div
-                                    style={{ height: `${pct}%` }}
-                                    className={`w-full rounded-t-md transition ${
-                                      val > 0 ? "bg-[#578af4] group-hover:bg-[#181698]" : "bg-[#81bfe9]/25"
-                                    }`}
-                                  />
+                                  <div className="flex w-full flex-1 items-end">
+                                    <div
+                                      style={{ height: `${pct}%` }}
+                                      className={`w-full rounded-t-md transition ${
+                                        val > 0 ? "bg-[#578af4] group-hover:bg-[#181698]" : "bg-[#81bfe9]/25"
+                                      }`}
+                                    />
+                                  </div>
                                 </div>
                               );
                             })}

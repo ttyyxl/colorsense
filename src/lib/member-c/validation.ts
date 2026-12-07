@@ -171,7 +171,7 @@ export const postMediaSchema = z.object({
 });
 
 export const outfitItemSchema = z.object({
-  name: z.string().trim().min(1).max(60),
+  name: z.string().trim().min(1).max(100),
   category: z.string().trim().min(1).max(32),
   colorHex: hexColorSchema.optional(),
   seasonTag: z.string().trim().max(24).optional(),
