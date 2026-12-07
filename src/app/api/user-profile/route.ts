@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifyAuth } from "@/lib/auth-server";
-import { saveUserProfile, getUserRow } from "@/lib/server/user-profiles";
+import { saveUserProfile, getUserRow, generateAndSaveProfileAdvice } from "@/lib/server/user-profiles";
 import { buildUserProfilePromptContext } from "@/lib/user-profile-summary";
 import type { UserStyleProfileInput } from "@/lib/user-profile-types";
 
@@ -114,9 +114,13 @@ export async function PUT(request: Request) {
   try {
     await saveUserProfile(user.uid, user.email ?? null, profileInput, promptContext);
 
-    // 异步触发 AI 风格建议生成
-    void fetch("/api/generate-profile-advice", {
-      method: "POST",
+    // 异步触发 AI 风格建议生成。直接调用服务端函数，
+    // 不能对自身路由发起相对地址 fetch（Node fetch 需要绝对 URL，且会丢失鉴权头）。
+    void generateAndSaveProfileAdvice(user.uid).catch((error) => {
+      console.error("[user-profile] profile advice generation failed", {
+        userId: user.uid,
+        message: error instanceof Error ? error.message : String(error),
+      });
     });
   } catch (error) {
     console.error("[user-profile] save failed", {
