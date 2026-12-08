@@ -1,6 +1,13 @@
 import { runApi, apiSuccess } from "@/lib/shared/api";
 import { requireAuthenticatedUser } from "@/lib/shared/auth";
-import { isDatabaseConfigured } from "@/lib/server/pg";
+import { checkCompositionReadiness } from "@/lib/server/compositions/readiness";
+import { createResourceService } from "@/lib/server/resources";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export async function GET() { return runApi(async ({ requestId }) => { await requireAuthenticatedUser(); return apiSuccess({ databaseReady: process.env.COMPOSITIONS_DB_READY === "true" && isDatabaseConfigured(), storage: "unavailable", B: "pending_integration", C: "pending_integration" }, { requestId }); }); }
+export async function GET() { return runApi(async ({ requestId }) => {
+    const user = await requireAuthenticatedUser();
+    let storageConfigured = false;
+    try { createResourceService(); storageConfigured = true; } catch { /* Configuration check only; no Storage call. */ }
+    return apiSuccess({ ...await checkCompositionReadiness(user.uid), storageConfigured,
+        storage: storageConfigured ? "configured" : "unavailable", B: "pending_integration", C: "pending_integration" }, { requestId });
+}); }

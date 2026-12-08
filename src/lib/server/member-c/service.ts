@@ -34,6 +34,7 @@ import {
   type NotificationRecord,
   type PersonalCenterDashboardDTO,
   type PersonalWorksStatsDTO,
+  type PostMediaItem,
   type PostStatus,
   type PrivacySettings,
   type PublicCommentDTO,
@@ -66,6 +67,11 @@ import {
 } from "@/lib/member-c/validation";
 import { requireAdminRole, requireModerator, requireOwner, type ResolvedActor } from "./auth";
 import { MemberCError } from "./errors";
+import {
+  extractCommunityMediaIdFromUrl,
+  getCommunityMediaStorage,
+  isValidCommunityMediaId,
+} from "./media-storage";
 import type { MemberCStore } from "./store";
 
 const MAX_PERSONAS_PER_USER = 10;
@@ -970,6 +976,104 @@ export class MemberCService {
   // ------------------------------------------------------------------
   // C04：投稿、详情、作者编辑/隐藏/删除
   // ------------------------------------------------------------------
+  private async validateOwnedCommunityMedia(media: PostMediaItem[], actor: ResolvedActor): Promise<void> {
+    if (media.length === 0) {
+      return;
+    }
+    const checkedAssetIds = new Set<string>();
+    const storage = getCommunityMediaStorage();
+    for (const item of media) {
+      const trimmedUrl = item.url.trim();
+      if (!trimmedUrl.startsWith("/api/community/media/")) {
+        continue;
+      }
+      const assetId = extractCommunityMediaIdFromUrl(trimmedUrl);
+      if (!assetId) {
+        throw new MemberCError(400, "INVALID_MEDIA_ID", "无效的社区媒体资源标识。");
+      }
+      if (checkedAssetIds.has(assetId)) {
+        continue;
+      }
+      checkedAssetIds.add(assetId);
+      const meta = await storage.getMetadata(assetId);
+      if (
+        !meta ||
+        (meta.resourceStatus && meta.resourceStatus !== "active") ||
+        (meta.lifecycleState && meta.lifecycleState !== "ready")
+      ) {
+        throw new MemberCError(400, "MEDIA_NOT_FOUND", "引用的社区图片不存在或已被移除，请重新上传。");
+      }
+      if (meta.ownerUid !== actor.uid) {
+        throw new MemberCError(403, "MEDIA_OWNERSHIP_FORBIDDEN", "无权引用其他用户的社区媒体资源。");
+      }
+    }
+  }
+
+  async deleteCommunityMediaAsset(
+    assetId: string,
+    actor: ResolvedActor,
+  ): Promise<{
+    id: string;
+    deleted: boolean;
+    storageMode: "local_dev_only" | "external";
+    tombstoneRetained: boolean;
+  }> {
+    const trimmed = assetId.trim();
+    if (!isValidCommunityMediaId(trimmed)) {
+      throw new MemberCError(400, "INVALID_MEDIA_ID", "无效的媒体资源标识。");
+    }
+    const mediaId = trimmed.toLowerCase();
+    const storage = getCommunityMediaStorage();
+    const meta = await storage.getMetadata(mediaId, { includeInactive: true });
+    if (!meta) {
+      throw new MemberCError(404, "MEDIA_NOT_FOUND", "图片资源不存在或已被移除。");
+    }
+    if (meta.ownerUid !== actor.uid) {
+      throw new MemberCError(403, "MEDIA_FORBIDDEN", "仅上传者本人可删除该媒体资源。");
+    }
+
+    const mediaUrl = `/api/community/media/${mediaId}`;
+    const allPosts = await this.store.listPosts({});
+    const referencingPosts = allPosts.filter(
+      (post) => post.coverUrl === mediaUrl || post.media.some((item) => item.url === mediaUrl),
+    );
+    const nonDeletedPosts = referencingPosts.filter((post) => post.status !== "deleted");
+    if (nonDeletedPosts.length > 0) {
+      throw new MemberCError(
+        409,
+        "MEDIA_IN_USE",
+        "该图片仍被社区作品引用，请先从作品中移除图片或删除作品后再清理。",
+      );
+    }
+
+    if (referencingPosts.length > 0) {
+      const deletedPostIds = new Set(referencingPosts.map((post) => post.id));
+      const [openReports, pendingAppeals] = await Promise.all([
+        this.store.listReports("open"),
+        this.store.listAppeals({ status: "open" }),
+      ]);
+      const hasOpenReport = openReports.some(
+        (report) => report.targetType === "post" && deletedPostIds.has(report.targetId),
+      );
+      const hasPendingAppeal = pendingAppeals.some((appeal) => deletedPostIds.has(appeal.postId));
+      if (hasOpenReport || hasPendingAppeal) {
+        throw new MemberCError(
+          409,
+          "MEDIA_RETENTION_REQUIRED",
+          "关联作品仍有待处理的举报或申诉，需保留图片证据直至治理流程结束。",
+        );
+      }
+    }
+
+    await storage.deleteObject(mediaId);
+    return {
+      id: mediaId,
+      deleted: true,
+      storageMode: storage.storageMode,
+      tombstoneRetained: storage.storageMode === "external",
+    };
+  }
+
   async submitPost(actor: ResolvedActor, rawBody: unknown): Promise<{ post: PublicPostDTO; deduplicated: boolean }> {
     const rawRecord = typeof rawBody === "object" && rawBody !== null ? (rawBody as Record<string, unknown>) : {};
     if ("uid" in rawRecord || "status" in rawRecord || "reviewedBy" in rawRecord || "role" in rawRecord) {
@@ -1007,7 +1111,7 @@ export class MemberCService {
       styles: input.styles.map((s) => sanitizePlainText(s, 24)).filter(Boolean),
       outfitItems: input.outfitItems.map((item) => ({
         ...item,
-        name: sanitizePlainText(item.name, 60),
+        name: sanitizePlainText(item.name, 100),
         category: sanitizePlainText(item.category, 32),
       })),
       sourceType: input.sourceType,
@@ -1034,6 +1138,8 @@ export class MemberCService {
         };
       }
     }
+
+    await this.validateOwnedCommunityMedia(normalizedPayload.media, actor);
 
     const latestDiagnosis = await this.store.getLatestDiagnosis(actor.uid).catch(() => null);
     const authorSeason =
@@ -1084,7 +1190,15 @@ export class MemberCService {
       throw new MemberCError(409, "IDEMPOTENCY_CONFLICT", "相同幂等键被用于不同投稿载荷，请刷新后重试。");
     }
 
-    const deduplicated = Boolean(input.idempotencyKey && created.createdAt !== created.updatedAt) || Boolean(input.idempotencyKey && created.userConfirmedAt !== now);
+    const confirmedAtMs = created.userConfirmedAt ? Date.parse(created.userConfirmedAt) : Number.NaN;
+    const nowMs = Date.parse(now);
+    const createdAtMs = Date.parse(created.createdAt);
+    const updatedAtMs = Date.parse(created.updatedAt);
+    const deduplicated = Boolean(
+      input.idempotencyKey &&
+        ((Number.isFinite(confirmedAtMs) && Number.isFinite(nowMs) && Math.abs(confirmedAtMs - nowMs) > 1000) ||
+          (Number.isFinite(createdAtMs) && Number.isFinite(updatedAtMs) && Math.abs(updatedAtMs - createdAtMs) > 1000)),
+    );
 
     return {
       post: toPublicPostDTO(created, account, { viewerUid: actor.uid }),
@@ -1156,6 +1270,9 @@ export class MemberCService {
     if (!nextContent && nextMedia.length === 0) {
       throw new MemberCError(400, "VALIDATION_ERROR", "正文内容和图片不能同时为空。");
     }
+    if (patch.media !== undefined) {
+      await this.validateOwnedCommunityMedia(patch.media, actor);
+    }
     const hasSubstantiveContentChange =
       patch.title !== undefined ||
       patch.content !== undefined ||
@@ -1205,7 +1322,15 @@ export class MemberCService {
         : {}),
       ...(patch.scenes !== undefined ? { scenes: patch.scenes.map((s) => sanitizePlainText(s, 24)).filter(Boolean) } : {}),
       ...(patch.styles !== undefined ? { styles: patch.styles.map((s) => sanitizePlainText(s, 24)).filter(Boolean) } : {}),
-      ...(patch.outfitItems !== undefined ? { outfitItems: patch.outfitItems } : {}),
+      ...(patch.outfitItems !== undefined
+        ? {
+            outfitItems: patch.outfitItems.map((item) => ({
+              ...item,
+              name: sanitizePlainText(item.name, 100),
+              category: sanitizePlainText(item.category, 32),
+            })),
+          }
+        : {}),
       ...(patch.allowRecreation !== undefined ? { allowRecreation: patch.allowRecreation } : {}),
       status: nextStatus,
       revision: hasSubstantiveContentChange ? post.revision + 1 : post.revision,

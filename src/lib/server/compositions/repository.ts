@@ -7,7 +7,7 @@ export interface Row {
     user_id: string;
     name: string;
     snapshot: Snapshot;
-    cover_resource_id: null;
+    cover_resource_id: string | null;
     canvas_schema_version: number;
     revision: number;
     status: "active" | "deleted";
@@ -38,7 +38,7 @@ export function requireDatabaseReady() {
 export function fromRow(row: Row): SavedComposition {
     const iso = (value: string) => Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : value;
     const parsed = SavedCompositionSchema.safeParse({ compositionId: row.id, ownerUserId: row.user_id, name: row.name, snapshot: row.snapshot, revision: row.revision, status: row.status, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) });
-    if (!parsed.success || row.canvas_schema_version !== 1)
+    if (!parsed.success || row.canvas_schema_version !== 1 || row.cover_resource_id !== parsed.data.snapshot.cover.resourceId)
         throw new ApiError("RESOURCE_UNAVAILABLE");
     return parsed.data;
 }
@@ -59,7 +59,7 @@ export function compositionService(repo: CompositionRepository) {
                 return replay(existing);
             const now = new Date().toISOString();
             try {
-                return owned(uid, await repo.insert({ id: randomUUID(), user_id: uid, name: input.name, snapshot: input.snapshot, client_request_id: input.clientRequestId, cover_resource_id: null, canvas_schema_version: 1, revision: 1, status: "active", created_at: now, updated_at: now }));
+                return owned(uid, await repo.insert({ id: randomUUID(), user_id: uid, name: input.name, snapshot: input.snapshot, client_request_id: input.clientRequestId, cover_resource_id: input.snapshot.cover.resourceId, canvas_schema_version: 1, revision: 1, status: "active", created_at: now, updated_at: now }));
             }
             catch (error) {
                 if (error instanceof PostgrestError && error.code === "23505") {
@@ -70,7 +70,7 @@ export function compositionService(repo: CompositionRepository) {
                 throw error;
             }
         },
-        async update(uid: string, id: string, input: UpdateInput) { await get(uid, id); const row = await repo.update(uid, id, input.revision, { name: input.name, snapshot: input.snapshot, revision: input.revision + 1, updated_at: new Date().toISOString() }); if (!row)
+        async update(uid: string, id: string, input: UpdateInput) { await get(uid, id); const row = await repo.update(uid, id, input.revision, { name: input.name, snapshot: input.snapshot, cover_resource_id: input.snapshot.cover.resourceId, revision: input.revision + 1, updated_at: new Date().toISOString() }); if (!row)
             throw new ApiError("CONFLICT"); return owned(uid, row); },
         async remove(uid: string, id: string, revision: number) { await get(uid, id); const row = await repo.update(uid, id, revision, { status: "deleted", revision: revision + 1, updated_at: new Date().toISOString() }); if (!row)
             throw new ApiError("CONFLICT"); owned(uid, row); return { compositionId: id, status: "deleted" as const, revision: row.revision }; },

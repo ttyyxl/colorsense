@@ -1,3 +1,5 @@
+import { API_ERRORS, ApiError } from "@/lib/shared/api-types";
+
 export class MemberCError extends Error {
   status: number;
   code: string;
@@ -33,6 +35,17 @@ export function errorResponsePayload(error: unknown): {
         error: error.code,
         message: error.message,
         ...(error.details ? { details: error.details } : {}),
+      },
+    };
+  }
+  if (error instanceof ApiError) {
+    const def = API_ERRORS[error.code] ?? API_ERRORS.INTERNAL_ERROR;
+    return {
+      status: def.status,
+      body: {
+        success: false,
+        error: error.code,
+        message: def.message,
       },
     };
   }

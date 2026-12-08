@@ -1,4 +1,4 @@
-import type { ProfileOutput } from "@/lib/ai";
+import { generateProfileAdvice, type ProfileOutput } from "@/lib/ai";
 import type { UserStyleProfile } from "@/lib/user-profile-types";
 import type { ColorCardTestResult } from "@/lib/color-card";
 import { byUser, pgSelectOne, pgUpsert } from "./pg";
@@ -132,6 +132,34 @@ export async function saveGeneratedProfileAdvice(userId: string, advice: Profile
 export async function getUserGeneratedAdvice(userId: string): Promise<ProfileOutput | null> {
   const row = await getUserRow(userId);
   return row?.generated_profile_advice ?? null;
+}
+
+export type ProfileAdviceResult =
+  | { ok: true; advice: ProfileOutput }
+  | { ok: false; reason: "PROFILE_NOT_FOUND" | "PROMPT_CONTEXT_MISSING" };
+
+/**
+ * 生成并保存用户风格建议。
+ *
+ * 供 PUT /api/user-profile 与 /api/generate-profile-advice 共用：
+ * 路由内部不能对自身发起相对地址 fetch（Node 的 fetch 需要绝对 URL，
+ * 且内部调用会丢失 Authorization 头导致鉴权失败），因此直接调用本函数。
+ */
+export async function generateAndSaveProfileAdvice(userId: string): Promise<ProfileAdviceResult> {
+  const profile = await getUserProfile(userId);
+
+  if (!profile) {
+    return { ok: false, reason: "PROFILE_NOT_FOUND" };
+  }
+
+  if (!profile.promptContext?.summaryText) {
+    return { ok: false, reason: "PROMPT_CONTEXT_MISSING" };
+  }
+
+  const advice = await generateProfileAdvice(profile.promptContext.summaryText);
+  await saveGeneratedProfileAdvice(userId, advice);
+
+  return { ok: true, advice };
 }
 
 export { byUser };

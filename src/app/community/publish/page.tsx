@@ -336,7 +336,7 @@ export default function CommunityPublishPage() {
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link
-                href="/login?redirect=/community/publish"
+                href="/login?next=/community/publish"
                 className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[#578af4] px-6 text-sm font-semibold text-white shadow-[0_14px_30px_rgba(87,138,244,0.24)] hover:bg-[#181698]"
               >
                 立即登录

@@ -12,7 +12,9 @@ import { setTestAdminCookieResolver, setTestAuthResolver } from "../src/lib/serv
 import {
   LocalDevCommunityMediaStorageAdapter,
   MAX_COMMUNITY_IMAGE_BYTES,
+  MAX_COMMUNITY_IMAGE_LONG_EDGE,
   setTestCommunityMediaStorage,
+  validateAndSanitizeImageBuffer,
 } from "../src/lib/server/member-c/media-storage.ts";
 import { InMemoryMemberCStore } from "../src/lib/server/member-c/memory-store.ts";
 import { getMemberCService, setTestMemberCStore } from "../src/lib/server/member-c/runtime.ts";
@@ -454,4 +456,126 @@ test("Validation, draft sanitizer, and detail isFollowingAuthor contract hold", 
   } finally {
     await env.cleanup();
   }
+});
+
+test("validateAndSanitizeImageBuffer resizes >2048px JPEG/PNG/WebP, preserves alpha & GIF frames, strips EXIF, and never upscales small images", async () => {
+  // 1. Large JPEG (3200x2400) with EXIF -> resized to 2048x1536, EXIF stripped, real dimensions returned
+  const largeJpegWithExif = await sharp({
+    create: {
+      width: 3200,
+      height: 2400,
+      channels: 3,
+      background: { r: 190, g: 130, b: 110 },
+    },
+  })
+    .jpeg({ quality: 92 })
+    .withMetadata({ exif: { IFD0: { Make: "TestCamera", Model: "SecretModel" } } })
+    .toBuffer();
+
+  const sanitizedJpg = await validateAndSanitizeImageBuffer(largeJpegWithExif, "image/jpeg");
+  assert.equal(sanitizedJpg.mimeType, "image/jpeg");
+  assert.equal(sanitizedJpg.width, MAX_COMMUNITY_IMAGE_LONG_EDGE);
+  assert.equal(sanitizedJpg.height, 1536);
+  assert.equal(sanitizedJpg.sizeBytes, sanitizedJpg.buffer.length);
+  const jpgMeta = await sharp(sanitizedJpg.buffer).metadata();
+  assert.equal(jpgMeta.width, 2048);
+  assert.equal(jpgMeta.height, 1536);
+  assert.equal(jpgMeta.exif, undefined);
+
+  // 2. Large RGBA PNG (3000x2000) -> resized to 2048x1365, alpha channel preserved
+  const largeRgbaPng = await sharp({
+    create: {
+      width: 3000,
+      height: 2000,
+      channels: 4,
+      background: { r: 80, g: 150, b: 220, alpha: 0.5 },
+    },
+  })
+    .png()
+    .toBuffer();
+
+  const sanitizedPng = await validateAndSanitizeImageBuffer(largeRgbaPng, "image/png");
+  assert.equal(sanitizedPng.mimeType, "image/png");
+  assert.equal(sanitizedPng.width, 2048);
+  assert.equal(sanitizedPng.height, 1365);
+  assert.equal(sanitizedPng.sizeBytes, sanitizedPng.buffer.length);
+  const pngMeta = await sharp(sanitizedPng.buffer).metadata();
+  assert.equal(pngMeta.hasAlpha, true);
+  assert.equal(pngMeta.channels, 4);
+
+  // 3. Large portrait RGBA WebP (2400x3200) -> resized to 1536x2048, alpha preserved
+  const largeRgbaWebp = await sharp({
+    create: {
+      width: 2400,
+      height: 3200,
+      channels: 4,
+      background: { r: 120, g: 200, b: 170, alpha: 0.7 },
+    },
+  })
+    .webp({ quality: 90 })
+    .toBuffer();
+
+  const sanitizedWebp = await validateAndSanitizeImageBuffer(largeRgbaWebp, "image/webp");
+  assert.equal(sanitizedWebp.mimeType, "image/webp");
+  assert.equal(sanitizedWebp.width, 1536);
+  assert.equal(sanitizedWebp.height, 2048);
+  assert.equal(sanitizedWebp.sizeBytes, sanitizedWebp.buffer.length);
+  const webpMeta = await sharp(sanitizedWebp.buffer).metadata();
+  assert.equal(webpMeta.hasAlpha, true);
+
+  // 4. Small images (320x240) must NEVER be upscaled
+  for (const [fmt, mime] of [
+    ["jpeg", "image/jpeg"],
+    ["png", "image/png"],
+    ["webp", "image/webp"],
+  ] as const) {
+    const smallBuf = await sharp({
+      create: { width: 320, height: 240, channels: 3, background: { r: 210, g: 180, b: 150 } },
+    })
+      [fmt]()
+      .toBuffer();
+    const out = await validateAndSanitizeImageBuffer(smallBuf, mime);
+    assert.equal(out.width, 320, `${fmt} small image width must not be upscaled`);
+    assert.equal(out.height, 240, `${fmt} small image height must not be upscaled`);
+    assert.equal(out.mimeType, mime);
+  }
+
+  // 5. Animated GIF (2 distinct frames via Create.pageHeight + noise) preserves all frames
+  const animatedGif = await sharp({
+    create: {
+      width: 32,
+      height: 64,
+      channels: 4,
+      background: { r: 220, g: 140, b: 120, alpha: 1 },
+      noise: { type: "gaussian", mean: 128, sigma: 30 },
+      pageHeight: 32,
+    },
+  })
+    .gif()
+    .toBuffer();
+  const inputGifMeta = await sharp(animatedGif, { animated: true }).metadata();
+  assert.equal(inputGifMeta.pages, 2);
+  const sanitizedGif = await validateAndSanitizeImageBuffer(animatedGif, "image/gif");
+  assert.equal(sanitizedGif.mimeType, "image/gif");
+  const gifMeta = await sharp(sanitizedGif.buffer, { animated: true }).metadata();
+  assert.equal(gifMeta.pages, 2);
+
+  // 6. High-entropy JPEG (>2048px, >1.5MB at q=84) exercises bounded q=82 fallback and caps dimensions
+  const noisyJpeg = await sharp({
+    create: {
+      width: 2400,
+      height: 1600,
+      channels: 3,
+      background: { r: 128, g: 128, b: 128 },
+      noise: { type: "gaussian", mean: 128, sigma: 60 },
+    },
+  })
+    .jpeg({ quality: 92 })
+    .toBuffer();
+  const sanitizedNoisy = await validateAndSanitizeImageBuffer(noisyJpeg, "image/jpeg");
+  assert.equal(sanitizedNoisy.mimeType, "image/jpeg");
+  assert.equal(sanitizedNoisy.width, 2048);
+  assert.equal(sanitizedNoisy.height, 1365);
+  assert.equal(sanitizedNoisy.sizeBytes, sanitizedNoisy.buffer.length);
+  assert.ok(sanitizedNoisy.sizeBytes < noisyJpeg.length);
 });

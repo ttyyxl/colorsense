@@ -1296,17 +1296,19 @@ export default function AdminConsolePage() {
                                     <div
                                       key={pt.date}
                                       title={`${pt.date}: ${val}`}
-                                      className="group flex min-w-[10px] flex-1 flex-col items-center justify-end gap-1"
+                                      className="group flex h-full min-w-[10px] flex-1 flex-col items-center justify-end gap-1"
                                     >
                                       <span className="text-[9px] font-semibold text-[#578af4] opacity-0 transition group-hover:opacity-100">
                                         {val}
                                       </span>
-                                      <div
-                                        style={{ height: `${pct}%` }}
-                                        className={`w-full rounded-t-md transition ${
-                                          val > 0 ? "bg-[#578af4] group-hover:bg-[#181698]" : "bg-[#81bfe9]/25"
-                                        }`}
-                                      />
+                                      <div className="flex w-full flex-1 items-end">
+                                        <div
+                                          style={{ height: `${pct}%` }}
+                                          className={`w-full rounded-t-md transition ${
+                                            val > 0 ? "bg-[#578af4] group-hover:bg-[#181698]" : "bg-[#81bfe9]/25"
+                                          }`}
+                                        />
+                                      </div>
                                     </div>
                                   );
                                 })}

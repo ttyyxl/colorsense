@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CreationParamsSchema } from "./create-parameters";
 
 /**
  * 创作草稿的共享数据契约（客户端与服务端共用同一份 zod schema）。
@@ -47,6 +48,8 @@ export const DraftPayloadSchema = z.object({
   material: DraftMaterialSchema.default({ kind: "none" }),
   diagnosisId: z.string().max(80).nullable().optional(),
   imageUrls: z.array(z.string().max(2000)).max(20).optional(),
+  /** B02 创作参数（可选，老草稿没有该字段时按默认值处理）。 */
+  params: CreationParamsSchema.optional(),
 });
 export type DraftPayload = z.infer<typeof DraftPayloadSchema>;
 

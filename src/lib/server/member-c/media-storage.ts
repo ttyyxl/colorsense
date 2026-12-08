@@ -3,9 +3,14 @@ import { mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp, { type Metadata as SharpMetadata } from "sharp";
 import { MemberCError } from "@/lib/server/member-c/errors";
+import { createCommunityResourceService, type StoredResource } from "@/lib/server/resources";
+import { EXTENSIONS } from "@/lib/server/resources/types";
+import { ApiError } from "@/lib/shared/api-types";
 
 export const MAX_COMMUNITY_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_COMMUNITY_IMAGE_DIMENSION = 8000;
+export const MAX_COMMUNITY_IMAGE_LONG_EDGE = 2048;
+export const TARGET_COMMUNITY_JPEG_MAX_BYTES = 1_536 * 1024;
 
 export const ALLOWED_COMMUNITY_IMAGE_MIMES = [
   "image/jpeg",
@@ -28,6 +33,8 @@ export interface CommunityMediaAssetMeta {
   height: number;
   storageMode: CommunityMediaStorageMode;
   createdAt: string;
+  lifecycleState?: "uploading" | "ready" | "failed" | "deleting" | "deleted";
+  resourceStatus?: "active" | "expired" | "revoked" | "deleted";
 }
 
 export interface SanitizedImagePayload {
@@ -46,6 +53,10 @@ export interface CommunityMediaStorageAdapter {
     ownerUid: string;
     payload: SanitizedImagePayload;
   }): Promise<CommunityMediaAssetMeta>;
+  getMetadata(
+    assetId: string,
+    options?: { includeInactive?: boolean },
+  ): Promise<CommunityMediaAssetMeta | null>;
   getObject(assetId: string): Promise<{ meta: CommunityMediaAssetMeta; buffer: Buffer } | null>;
   deleteObject(assetId: string): Promise<boolean>;
 }
@@ -180,22 +191,39 @@ export async function validateAndSanitizeImageBuffer(
   }
 
   // Re-encode without `.withMetadata()` so EXIF GPS/device tags and embedded comments are stripped.
+  // Static images are scaled down proportionally so the longest edge does not exceed 2048px (never upscaled).
+  const resizeOptions = {
+    width: MAX_COMMUNITY_IMAGE_LONG_EDGE,
+    height: MAX_COMMUNITY_IMAGE_LONG_EDGE,
+    fit: "inside" as const,
+    withoutEnlargement: true,
+  };
+
   let sanitizedBuffer: Buffer;
   try {
     if (detected === "jpeg") {
-      sanitizedBuffer = await sharp(inputBuffer, { limitInputPixels: 40_000_000 })
-        .rotate()
-        .jpeg({ quality: 88, mozjpeg: true })
-        .toBuffer();
+      const encodeJpeg = (quality: number) =>
+        sharp(inputBuffer, { limitInputPixels: 40_000_000 })
+          .rotate()
+          .resize(resizeOptions)
+          .jpeg({ quality, mozjpeg: true, progressive: true })
+          .toBuffer();
+
+      sanitizedBuffer = await encodeJpeg(84);
+      if (sanitizedBuffer.length > TARGET_COMMUNITY_JPEG_MAX_BYTES) {
+        sanitizedBuffer = await encodeJpeg(82);
+      }
     } else if (detected === "png") {
       sanitizedBuffer = await sharp(inputBuffer, { limitInputPixels: 40_000_000 })
         .rotate()
-        .png({ compressionLevel: 9 })
+        .resize(resizeOptions)
+        .png({ compressionLevel: 9, adaptiveFiltering: true })
         .toBuffer();
     } else if (detected === "webp") {
       sanitizedBuffer = await sharp(inputBuffer, { limitInputPixels: 40_000_000 })
         .rotate()
-        .webp({ quality: 88 })
+        .resize(resizeOptions)
+        .webp({ quality: 84 })
         .toBuffer();
     } else {
       sanitizedBuffer = await sharp(inputBuffer, { animated: true, limitInputPixels: 40_000_000 })
@@ -281,6 +309,23 @@ export class LocalDevCommunityMediaStorageAdapter implements CommunityMediaStora
     return meta;
   }
 
+  async getMetadata(
+    assetId: string,
+    _options?: { includeInactive?: boolean },
+  ): Promise<CommunityMediaAssetMeta | null> {
+    if (!isValidCommunityMediaId(assetId)) {
+      return null;
+    }
+    const { metaPath } = this.resolveSafePaths(assetId);
+    try {
+      await stat(metaPath);
+      const metaRaw = await readFile(metaPath, "utf8");
+      return JSON.parse(metaRaw) as CommunityMediaAssetMeta;
+    } catch {
+      return null;
+    }
+  }
+
   async getObject(assetId: string): Promise<{ meta: CommunityMediaAssetMeta; buffer: Buffer } | null> {
     if (!isValidCommunityMediaId(assetId)) {
       return null;
@@ -315,17 +360,250 @@ export class LocalDevCommunityMediaStorageAdapter implements CommunityMediaStora
   }
 }
 
+export type CommunityResourceService = ReturnType<typeof createCommunityResourceService>;
+
+function toCommunityMediaMeta(row: StoredResource): CommunityMediaAssetMeta {
+  return {
+    id: row.resourceId,
+    ownerUid: row.ownerUserId,
+    mimeType: row.mediaType,
+    extension: EXTENSIONS[row.mediaType],
+    sizeBytes: row.sizeBytes,
+    width: row.width,
+    height: row.height,
+    storageMode: "external",
+    createdAt: row.createdAt,
+    lifecycleState: row.state,
+    resourceStatus: row.status,
+  };
+}
+
+function mapK03Error(error: unknown, options: { allowForbiddenTo403: boolean }): MemberCError {
+  if (error instanceof MemberCError) {
+    return error;
+  }
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case "VALIDATION_ERROR":
+        return new MemberCError(400, "INVALID_MEDIA_PAYLOAD", "媒体参数或图片格式不合法。");
+      case "AUTH_REQUIRED":
+        return new MemberCError(401, "UNAUTHORIZED", "请先登录后再操作媒体资源。");
+      case "FORBIDDEN":
+        if (options.allowForbiddenTo403) {
+          return new MemberCError(403, "MEDIA_FORBIDDEN", "无权操作该社区媒体资源。");
+        }
+        return new MemberCError(404, "MEDIA_NOT_FOUND", "图片资源不存在或已被移除。");
+      case "NOT_FOUND":
+        return new MemberCError(404, "MEDIA_NOT_FOUND", "图片资源不存在或已被移除。");
+      case "CONFLICT":
+        return new MemberCError(409, "MEDIA_CONFLICT", "媒体资源版本或状态冲突，请稍后重试。");
+      case "RESOURCE_UNAVAILABLE":
+        return new MemberCError(
+          503,
+          "MEDIA_STORAGE_UNAVAILABLE",
+          "社区媒体存储服务尚未就绪或暂时不可用，请稍后重试。",
+        );
+      case "UPSTREAM_TIMEOUT":
+        return new MemberCError(504, "MEDIA_STORAGE_TIMEOUT", "社区媒体存储服务响应超时，请稍后重试。");
+      case "UPSTREAM_ERROR":
+      default:
+        return new MemberCError(502, "MEDIA_STORAGE_ERROR", "社区媒体存储服务暂时异常，请稍后重试。");
+    }
+  }
+  return new MemberCError(
+    503,
+    "MEDIA_STORAGE_UNAVAILABLE",
+    "社区媒体存储服务尚未就绪或暂时不可用，请稍后重试。",
+  );
+}
+
+function isLegacyLocalReadFallbackEnabled(): boolean {
+  return process.env.COMMUNITY_MEDIA_LEGACY_LOCAL_READ_FALLBACK?.trim() === "true";
+}
+
+/**
+ * Production-ready community media adapter backed by Member D's K02/K03
+ * `createCommunityResourceService()` (`cs_resources` + private CloudBase bucket).
+ *
+ * Fails closed (503 MEDIA_STORAGE_UNAVAILABLE) if K02/K03 env/migration is not ready.
+ */
+export class K03CommunityMediaStorageAdapter implements CommunityMediaStorageAdapter {
+  readonly storageMode = "external" as const;
+  private readonly serviceOrFactory?: CommunityResourceService | (() => CommunityResourceService);
+  private readonly legacyLocalAdapter: LocalDevCommunityMediaStorageAdapter;
+
+  constructor(options?: {
+    service?: CommunityResourceService | (() => CommunityResourceService);
+    legacyLocalAdapter?: LocalDevCommunityMediaStorageAdapter;
+  }) {
+    this.serviceOrFactory = options?.service;
+    this.legacyLocalAdapter = options?.legacyLocalAdapter ?? new LocalDevCommunityMediaStorageAdapter();
+  }
+
+  private resolveService(): CommunityResourceService {
+    try {
+      if (typeof this.serviceOrFactory === "function") {
+        return this.serviceOrFactory();
+      }
+      if (this.serviceOrFactory) {
+        return this.serviceOrFactory;
+      }
+      return createCommunityResourceService();
+    } catch (error) {
+      throw mapK03Error(error, { allowForbiddenTo403: true });
+    }
+  }
+
+  async putObject(params: {
+    assetId: string;
+    ownerUid: string;
+    payload: SanitizedImagePayload;
+  }): Promise<CommunityMediaAssetMeta> {
+    const service = this.resolveService();
+    const normalizedId = (params.assetId || randomUUID()).trim().toLowerCase();
+    if (!isValidCommunityMediaId(normalizedId)) {
+      throw new MemberCError(400, "INVALID_MEDIA_ID", "无效的媒体资源标识。");
+    }
+    try {
+      const row = await service.put({
+        resourceId: normalizedId,
+        ownerUid: params.ownerUid,
+        bytes: new Uint8Array(params.payload.buffer),
+        mimeType: params.payload.mimeType,
+      });
+      return toCommunityMediaMeta(row);
+    } catch (error) {
+      throw mapK03Error(error, { allowForbiddenTo403: true });
+    }
+  }
+
+  async getMetadata(
+    assetId: string,
+    options?: { includeInactive?: boolean },
+  ): Promise<CommunityMediaAssetMeta | null> {
+    // Resolve K03 service outside the NOT_FOUND/FORBIDDEN null-mapping block so missing env fails closed with 503.
+    const service = this.resolveService();
+    if (!isValidCommunityMediaId(assetId)) {
+      return null;
+    }
+    const normalizedId = assetId.trim().toLowerCase();
+    try {
+      const row = await service.getMetadata(normalizedId);
+      if (!options?.includeInactive && (row.status !== "active" || row.state !== "ready")) {
+        return null;
+      }
+      return toCommunityMediaMeta(row);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.code === "FORBIDDEN") {
+          return null;
+        }
+        if (error.code === "NOT_FOUND") {
+          if (isLegacyLocalReadFallbackEnabled()) {
+            return this.legacyLocalAdapter.getMetadata(normalizedId, options);
+          }
+          return null;
+        }
+      }
+      throw mapK03Error(error, { allowForbiddenTo403: false });
+    }
+  }
+
+  async getObject(assetId: string): Promise<{ meta: CommunityMediaAssetMeta; buffer: Buffer } | null> {
+    const service = this.resolveService();
+    if (!isValidCommunityMediaId(assetId)) {
+      return null;
+    }
+    const normalizedId = assetId.trim().toLowerCase();
+
+    let row: StoredResource;
+    try {
+      row = await service.getMetadata(normalizedId);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.code === "FORBIDDEN") {
+          return null;
+        }
+        if (error.code === "NOT_FOUND") {
+          if (isLegacyLocalReadFallbackEnabled()) {
+            return this.legacyLocalAdapter.getObject(normalizedId);
+          }
+          return null;
+        }
+      }
+      throw mapK03Error(error, { allowForbiddenTo403: false });
+    }
+
+    if (row.status !== "active" || row.state !== "ready") {
+      return null;
+    }
+
+    try {
+      const loaded = await service.read(normalizedId);
+      return {
+        meta: toCommunityMediaMeta(loaded.resource),
+        buffer: Buffer.from(loaded.bytes),
+      };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.code === "NOT_FOUND" || error.code === "FORBIDDEN") {
+          return null;
+        }
+        if (error.code === "RESOURCE_UNAVAILABLE") {
+          const current = await service.getMetadata(normalizedId).catch(() => null);
+          if (current && (current.status !== "active" || current.state !== "ready")) {
+            return null;
+          }
+          throw new MemberCError(
+            503,
+            "MEDIA_STORAGE_UNAVAILABLE",
+            "社区媒体存储服务尚未就绪或暂时不可用，请稍后重试。",
+          );
+        }
+      }
+      throw mapK03Error(error, { allowForbiddenTo403: false });
+    }
+  }
+
+  async deleteObject(assetId: string): Promise<boolean> {
+    const service = this.resolveService();
+    if (!isValidCommunityMediaId(assetId)) {
+      return false;
+    }
+    const normalizedId = assetId.trim().toLowerCase();
+    try {
+      await service.remove(normalizedId);
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && (error.code === "NOT_FOUND" || error.code === "FORBIDDEN")) {
+        return false;
+      }
+      throw mapK03Error(error, { allowForbiddenTo403: false });
+    }
+  }
+}
+
 const globalMediaKey = "__colorSenseMemberCMediaStorageAdapter__" as const;
 
 type GlobalWithMediaStorage = typeof globalThis & {
   [globalMediaKey]?: CommunityMediaStorageAdapter | null;
 };
 
-const defaultAdapter = new LocalDevCommunityMediaStorageAdapter();
+const localDevAdapter = new LocalDevCommunityMediaStorageAdapter();
+const k03Adapter = new K03CommunityMediaStorageAdapter({ legacyLocalAdapter: localDevAdapter });
 
 export function getCommunityMediaStorage(): CommunityMediaStorageAdapter {
   const override = (globalThis as GlobalWithMediaStorage)[globalMediaKey];
-  return override ?? defaultAdapter;
+  if (override) {
+    return override;
+  }
+  if (
+    process.env.NODE_ENV !== "production" &&
+    process.env.COMMUNITY_MEDIA_STORAGE_MODE?.trim() === "local_dev_only"
+  ) {
+    return localDevAdapter;
+  }
+  return k03Adapter;
 }
 
 export function setTestCommunityMediaStorage(adapter: CommunityMediaStorageAdapter | null): void {

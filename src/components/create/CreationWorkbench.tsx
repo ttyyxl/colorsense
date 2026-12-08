@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Bookmark, FileText, Images, LayoutDashboard, PenLine, Repeat2, Save, Sparkles } from "lucide-react";
 import { ManualComposer } from "./ManualComposer";
 import { AiComposer } from "./AiComposer";
+import { PlatformCopyPanel } from "./PlatformCopyPanel";
 import { DraftsPanel } from "./DraftsPanel";
 import {
   parseCreateQuery,
@@ -15,6 +16,11 @@ import {
 } from "@/lib/create-workbench";
 import type { CreateMaterial } from "@/lib/create-material";
 import { draftToMaterial, materialToDraft } from "@/lib/create-material";
+import {
+  DEFAULT_CREATION_PARAMS,
+  normalizeCreationParams,
+  type CreationParams,
+} from "@/lib/create-parameters";
 import { writeCommunityHandoff } from "@/lib/client/community-handoff";
 import { deleteDraft, getDraft, listDrafts, saveDraft } from "@/lib/client/creation-drafts";
 import { readCachedStyleImageUrl } from "@/components/StyleImageCard";
@@ -43,9 +49,11 @@ export function CreationWorkbench() {
   const [currentDraftId, setCurrentDraftId] = useState<string | null>(null);
   // AI 模式选中的诊断，提升到父级以便保存/载入草稿。
   const [selectedDiagnosisId, setSelectedDiagnosisId] = useState<string | null>(query.diagnosisId ?? null);
+  const [params, setParams] = useState<CreationParams>(DEFAULT_CREATION_PARAMS);
 
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(false);
+  const [draftsError, setDraftsError] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -54,6 +62,11 @@ export function CreationWorkbench() {
     try {
       const list = await listDrafts();
       setDrafts(list);
+      setDraftsError(false);
+    } catch {
+      // 草稿服务不可用（如表未建）时降级为空列表，不让页面抛未捕获异常。
+      setDrafts([]);
+      setDraftsError(true);
     } finally {
       setDraftsLoading(false);
     }
@@ -106,6 +119,7 @@ export function CreationWorkbench() {
       payload: {
         material: materialToDraft(material),
         diagnosisId: selectedDiagnosisId ?? undefined,
+        params,
         ...(imageUrl ? { imageUrls: [imageUrl] } : {}),
       },
     };
@@ -135,6 +149,7 @@ export function CreationWorkbench() {
     setContent(draft.content);
     setMaterial(draftToMaterial(draft.payload.material));
     setSelectedDiagnosisId(draft.payload.diagnosisId ?? null);
+    setParams(normalizeCreationParams(draft.payload.params));
     setCurrentDraftId(draft.id);
     setNotice("已载入草稿，可继续编辑。");
   }
@@ -157,6 +172,7 @@ export function CreationWorkbench() {
     setContent("");
     setMaterial({ kind: "none" });
     setSelectedDiagnosisId(null);
+    setParams(DEFAULT_CREATION_PARAMS);
     setCurrentDraftId(null);
     setNotice("");
   }
@@ -230,10 +246,14 @@ export function CreationWorkbench() {
             preferredDiagnosisId={query.diagnosisId}
             selectedId={selectedDiagnosisId}
             onSelectedIdChange={setSelectedDiagnosisId}
+            params={params}
+            onParamsChange={setParams}
             onSwitchToManual={() => setMode("manual")}
           />
         </div>
       </section>
+
+      <PlatformCopyPanel content={content} params={params} />
 
       <section className="grid gap-4 sm:grid-cols-3">
         <PendingIntegration icon={<Bookmark className="h-5 w-5" />} title="收藏" description="待收藏模块提供真实数据后接入。" />
@@ -248,6 +268,7 @@ export function CreationWorkbench() {
       <DraftsPanel
         open={draftsOpen}
         loading={draftsLoading}
+        error={draftsError}
         drafts={drafts}
         onClose={() => setDraftsOpen(false)}
         onLoad={handleLoadDraft}

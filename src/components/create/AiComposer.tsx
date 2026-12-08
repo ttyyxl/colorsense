@@ -4,9 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Loader2, Sparkles } from "lucide-react";
 import { StyleImageCard } from "@/components/StyleImageCard";
+import { ParameterPanel } from "@/components/create/ParameterPanel";
+import { GenerationTaskPanel } from "@/components/create/GenerationTaskPanel";
 import { listUserDiagnoses } from "@/lib/client/diagnoses";
 import { filterGeneratableDiagnoses, selectInitialDiagnosis } from "@/lib/create-workbench";
 import { SEASONS } from "@/lib/seasons";
+import type { CreationParams } from "@/lib/create-parameters";
 import type { Diagnosis } from "@/lib/types";
 
 interface AiComposerProps {
@@ -16,18 +19,23 @@ interface AiComposerProps {
   /** 选中态由父组件持有，便于工作台保存/载入草稿时读写。 */
   selectedId: string | null;
   onSelectedIdChange: (id: string | null) => void;
+  /** B02 参数由工作台持有，随草稿保存/载入。 */
+  params: CreationParams;
+  onParamsChange: (next: CreationParams) => void;
   onSwitchToManual: () => void;
 }
 
 /**
  * AI 形象图卡模式：复用现有 StyleImageCard（含缓存、付费请求防重、照片同意与错误处理）。
- * 不提供提示词/数量/比例等参数，这些属于 B02。
+ * B02 参数面板只做配置与预览，同步图卡仍为固定六联色卡。
  */
 export function AiComposer({
   active,
   preferredDiagnosisId,
   selectedId,
   onSelectedIdChange,
+  params,
+  onParamsChange,
   onSwitchToManual,
 }: AiComposerProps) {
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -108,6 +116,7 @@ export function AiComposer({
 
   return (
     <div className="space-y-4">
+      <ParameterPanel value={params} onChange={onParamsChange} />
       <div className="rounded-2xl border border-[#81bfe9]/20 bg-white/60 p-4">
         <label htmlFor="create-diagnosis" className="mb-2 block text-sm font-semibold text-slate-700">选择诊断记录</label>
         <select
@@ -129,6 +138,7 @@ export function AiComposer({
         )}
         <p className="mt-2 text-xs text-slate-400">生成由你点击触发，不会自动发起付费请求；图片为 AI 生成内容。</p>
       </div>
+      <GenerationTaskPanel diagnosisId={selected.id} params={params} />
       <StyleImageCard key={selected.id} diagnosis={selected} />
     </div>
   );
