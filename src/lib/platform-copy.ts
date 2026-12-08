@@ -58,6 +58,8 @@ export interface PlatformCopyInput {
   /** 已选成片数量，缺省按参数数量。 */
   selectedCount?: number;
   seasonLabel?: string;
+  /** 重新生成时的版本号，用于轮换标题/正文/Tag 模板。 */
+  variant?: number;
 }
 
 function labelOf(options: { id: string; label: string }[], id: string): string {
@@ -93,6 +95,36 @@ const BASE_TAGS: Record<PlatformKey, string[]> = {
   weibo: ["色彩诊断", "穿搭"],
 };
 
+/** 标题模板：重新生成时按 variant 轮换，避免每次都得到完全相同的文案。 */
+const TITLE_PATTERNS: ((scene: string, style: string) => string)[] = [
+  (scene, style) => `${scene}穿搭｜${style}配色`,
+  (scene, style) => `${style}配色｜${scene}灵感`,
+  (scene, style) => `今日穿搭｜${scene}的${style}配色`,
+];
+
+/** 正文补充说明模板：同样按 variant 轮换。 */
+const DETAIL_TEMPLATES: ((count: number) => string)[] = [
+  (count) => `这次一共生成了 ${count} 张成片，颜色上身很提气色，日常照抄也不容易出错。`,
+  (count) => `从 ${count} 张成片里挑了最喜欢的一套，同色系叠穿更耐看，通勤和周末都能穿。`,
+  (count) => `${count} 张成片保持主色不变，用点缀色提亮，显白又不挑人。`,
+  (count) => `这组 ${count} 张成片的版型简单、配色有重点，照着穿就能直接出门。`,
+];
+
+function rotateTags(tags: string[], offset: number): string[] {
+  if (tags.length <= 1) return tags;
+  const shift = ((offset % tags.length) + tags.length) % tags.length;
+  return [...tags.slice(shift), ...tags.slice(0, shift)];
+}
+
+/** 若用户把整段生成文案导入回手写框，去掉已带的补充说明，避免重新生成时重复叠加。 */
+function stripGeneratedDetail(text: string, count: number): string {
+  for (const template of DETAIL_TEMPLATES) {
+    const detail = template(count);
+    if (text.endsWith(detail)) return text.slice(0, -detail.length).trimEnd();
+  }
+  return text;
+}
+
 /** 为指定平台生成一版文案（模板化、可再编辑）。 */
 export function buildPlatformCopy(platform: PlatformKey, input: PlatformCopyInput): PlatformCopy {
   const def = getPlatformDefinition(platform);
@@ -101,23 +133,24 @@ export function buildPlatformCopy(platform: PlatformKey, input: PlatformCopyInpu
   const background = labelOf(CREATION_BACKGROUNDS, input.params.background);
   const composition = labelOf(CREATION_COMPOSITIONS, input.params.composition);
   const count = input.selectedCount ?? input.params.quantity;
+  const variant = input.variant ?? 0;
 
-  const titleSource = input.seasonLabel
-    ? `${input.seasonLabel}｜${style}配色${scene}穿搭`
-    : `${scene}穿搭｜${style}配色`;
+  const titleBase = TITLE_PATTERNS[variant % TITLE_PATTERNS.length](scene, style);
+  const titleSource = input.seasonLabel ? `${input.seasonLabel}｜${titleBase}` : titleBase;
   const title = truncateText(titleSource, def.titleLimit);
 
-  const intro = input.content.trim()
-    ? input.content.trim()
-    : `用 ColorSense 做了一次个人色彩诊断，按推荐色卡搭了一套${scene}造型：${style}风格，${background}背景，${composition}构图。`;
-  const detail = `这次一共生成了 ${count} 张成片，颜色上身很提气色，日常照抄也不容易出错。`;
+  const rawContent = input.content.trim();
+  const intro =
+    (rawContent ? stripGeneratedDetail(rawContent, count) : "") ||
+    `用 ColorSense 做了一次个人色彩诊断，按推荐色卡搭了一套${scene}造型：${style}风格，${background}背景，${composition}构图。`;
+  const detail = DETAIL_TEMPLATES[variant % DETAIL_TEMPLATES.length](count);
   const body = truncateText(`${intro}\n\n${detail}`, def.bodyLimit);
 
   return {
     platform,
     title,
     body,
-    tags: normalizeTags(BASE_TAGS[platform], def.tagLimit),
+    tags: normalizeTags(rotateTags(BASE_TAGS[platform], variant), def.tagLimit),
     aiDisclosure: true,
     portraitAuthorized: input.params.mode !== "real_person",
   };

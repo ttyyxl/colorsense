@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Bookmark, FileText, Images, LayoutDashboard, PenLine, Repeat2, Save, Sparkles } from "lucide-react";
+import { ArrowLeft, Bookmark, FileText, Images, LayoutDashboard, PenLine, Repeat2, Save, Share2, Sparkles } from "lucide-react";
 import { ManualComposer } from "./ManualComposer";
 import { AiComposer } from "./AiComposer";
 import { PlatformCopyPanel } from "./PlatformCopyPanel";
 import { DraftsPanel } from "./DraftsPanel";
+import { DistributionDialog } from "./DistributionDialog";
 import {
   parseCreateQuery,
   SOURCE_LABELS,
@@ -30,6 +31,35 @@ function deriveDraftTitle(content: string, mode: CreateMode): string {
   const firstLine = content.trim().split("\n")[0]?.trim() ?? "";
   if (firstLine) return firstLine.slice(0, 40);
   return mode === "ai" ? "AI 形象图卡草稿" : "图文草稿";
+}
+
+const HANDOFF_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const HANDOFF_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+
+/** 把当前素材转成可交给社区发布页上传的图片文件；无法获取时返回 null（降级为纯文案接力）。 */
+async function materialToHandoffFile(material: CreateMaterial): Promise<File | null> {
+  const source =
+    material.kind === "upload"
+      ? { url: material.url, name: material.name }
+      : material.kind === "wardrobe"
+        ? { url: material.item.imageUrl, name: material.item.name }
+        : material.kind === "outfit"
+          ? { url: material.record.imageUrl ?? "", name: "历史穿搭" }
+          : null;
+  if (!source?.url) return null;
+
+  try {
+    const response = await fetch(source.url);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    const mime = (blob.type || response.headers.get("content-type") || "").split(";")[0]?.trim().toLowerCase() ?? "";
+    if (!HANDOFF_IMAGE_MIME.has(mime) || blob.size > HANDOFF_IMAGE_MAX_BYTES) return null;
+    const ext = mime.split("/")[1] || "jpg";
+    const name = /\.[a-z0-9]+$/i.test(source.name) ? source.name : `${source.name}.${ext}`;
+    return new File([blob], name, { type: mime });
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -55,7 +85,17 @@ export function CreationWorkbench() {
   const [draftsLoading, setDraftsLoading] = useState(false);
   const [draftsError, setDraftsError] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
+  const [distributionOpen, setDistributionOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // 一键分发使用的图片：普通模式取当前素材，AI 模式取已生成图卡缓存。
+  const distributionImageUrl = useMemo(() => {
+    if (mode === "ai") return readCachedStyleImageUrl(selectedDiagnosisId);
+    if (material.kind === "upload") return material.url || null;
+    if (material.kind === "wardrobe") return material.item.imageUrl || null;
+    if (material.kind === "outfit") return material.record.imageUrl ?? null;
+    return null;
+  }, [mode, material, selectedDiagnosisId]);
 
   async function refreshDrafts() {
     setDraftsLoading(true);
@@ -94,13 +134,20 @@ export function CreationWorkbench() {
     };
   }, []);
 
-  function handleHandoff() {
+  function handleImportContent(text: string) {
+    setContent(text);
+    // 手写文案位于普通图文模式，AI 模式下导入后自动切回以便继续编辑。
+    setMode("manual");
+  }
+
+  async function handleHandoff() {
     setNotice("");
     if (!content.trim()) {
       setNotice("请先填写文案，再带到社区发布。");
       return;
     }
-    if (writeCommunityHandoff(content)) {
+    const image = await materialToHandoffFile(material);
+    if (writeCommunityHandoff(content, image ? [image] : [])) {
       router.push("/community/publish");
       return;
     }
@@ -195,6 +242,13 @@ export function CreationWorkbench() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => setDistributionOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#81bfe9]/35 bg-[#eef6ff] px-4 py-2 text-sm font-semibold text-[#181698] transition hover:bg-white"
+            >
+              <Share2 className="h-4 w-4" />一键分发
+            </button>
+            <button
+              type="button"
               onClick={handleSaveDraft}
               disabled={saving}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#181698] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#2320b8] disabled:cursor-not-allowed disabled:opacity-60"
@@ -253,7 +307,7 @@ export function CreationWorkbench() {
         </div>
       </section>
 
-      <PlatformCopyPanel content={content} params={params} />
+      <PlatformCopyPanel content={content} params={params} onImportContent={handleImportContent} />
 
       <section className="grid gap-4 sm:grid-cols-3">
         <PendingIntegration icon={<Bookmark className="h-5 w-5" />} title="收藏" description="待收藏模块提供真实数据后接入。" />
@@ -274,6 +328,15 @@ export function CreationWorkbench() {
         onLoad={handleLoadDraft}
         onDelete={handleDeleteDraft}
         onNew={handleNewDraft}
+      />
+
+      <DistributionDialog
+        open={distributionOpen}
+        onClose={() => setDistributionOpen(false)}
+        content={content}
+        params={params}
+        imageUrl={distributionImageUrl}
+        mode={mode}
       />
     </div>
   );

@@ -189,7 +189,7 @@ export function ManualComposer({
             <label htmlFor={inputId} className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#181698] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2320b8]">
               <ImagePlus className="h-4 w-4" />选择图片
             </label>
-            <p className="mt-3 text-xs text-slate-400">图片只在当前页面本地预览，不会上传到衣橱或服务器。</p>
+            <p className="mt-3 text-xs text-slate-400">图片用于本次预览与社区图文发布，不会保存到你的衣橱。</p>
           </div>
         )}
 
@@ -242,9 +242,9 @@ export function ManualComposer({
             onClick={onHandoff}
             className="inline-flex items-center gap-2 rounded-xl bg-[#181698] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#2320b8]"
           >
-            <Send className="h-4 w-4" />带到社区继续发布
+            <Send className="h-4 w-4" />图文发布到社区
           </button>
-          <p className="text-xs text-slate-400">当前只带入文案，图片仅作本地预览；图文发布待社区模块支持。</p>
+          <p className="text-xs text-slate-400">将文案和所选图片一起带入社区发布页，确认后即可发布。</p>
           {notice && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700">{notice}</p>}
         </div>
       </div>

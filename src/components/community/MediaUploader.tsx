@@ -24,6 +24,8 @@ interface MediaUploaderProps {
   onChange: (updater: (prev: UploadMediaItem[]) => UploadMediaItem[]) => void;
   maxCount?: number;
   disabled?: boolean;
+  /** 外部带入的图片（如从创作工作台图文接力），挂载后自动走正常上传流程。 */
+  initialFiles?: File[];
 }
 
 const ACCEPTED_MIME_SET = new Set([
@@ -60,8 +62,10 @@ export function MediaUploader({
   onChange,
   maxCount = 9,
   disabled = false,
+  initialFiles,
 }: MediaUploaderProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const initialFilesConsumedRef = useRef(false);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -241,6 +245,14 @@ export function MediaUploader({
       void uploadSingleItem(entry.item.localId, entry.file);
     }
   }
+
+  // 只消费一次外部带入的图片，避免重渲染或 StrictMode 造成重复上传。
+  useEffect(() => {
+    if (initialFilesConsumedRef.current || !initialFiles || initialFiles.length === 0) return;
+    initialFilesConsumedRef.current = true;
+    handleFiles(initialFiles);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFiles]);
 
   function removeItem(localId: string) {
     onChange((prev) => {

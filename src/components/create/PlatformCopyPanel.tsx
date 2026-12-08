@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, RefreshCw } from "lucide-react";
+import { ArrowDownToLine, Check, Copy, Download, RefreshCw } from "lucide-react";
 import {
   AI_DISCLOSURE_TEXT,
   PLATFORM_DEFINITIONS,
@@ -20,24 +20,27 @@ import type { CreationParams } from "@/lib/create-parameters";
 interface PlatformCopyPanelProps {
   content: string;
   params: CreationParams;
+  /** 把站内社区文案回填到手写文案输入框。 */
+  onImportContent?: (text: string) => void;
 }
 
 /**
  * B06 平台文案：多平台版本、Tag、字数校验、AI 标注、授权说明与导出。
  * 生成是模板化的，用户可逐平台编辑；「重新生成」会覆盖当前编辑。
  */
-export function PlatformCopyPanel({ content, params }: PlatformCopyPanelProps) {
+export function PlatformCopyPanel({ content, params, onImportContent }: PlatformCopyPanelProps) {
   const [copies, setCopies] = useState<Record<PlatformKey, PlatformCopy>>(() =>
     buildAllPlatformCopies({ content, params }),
   );
   const [active, setActive] = useState<PlatformKey>("community");
   const [edited, setEdited] = useState<Partial<Record<PlatformKey, boolean>>>({});
+  const [variant, setVariant] = useState(0);
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState(false);
 
-  // 正文或参数变化时同步模板；已手动编辑过的平台保持原样。
+  // 正文、参数或重新生成版本变化时同步模板；已手动编辑过的平台保持原样。
   useEffect(() => {
-    const next = buildAllPlatformCopies({ content, params });
+    const next = buildAllPlatformCopies({ content, params, variant });
     setCopies((prev) => {
       const merged = { ...next };
       for (const def of PLATFORM_DEFINITIONS) {
@@ -45,7 +48,7 @@ export function PlatformCopyPanel({ content, params }: PlatformCopyPanelProps) {
       }
       return merged;
     });
-  }, [content, params, edited]);
+  }, [content, params, variant, edited]);
 
   useEffect(() => {
     setCopied(false);
@@ -62,9 +65,16 @@ export function PlatformCopyPanel({ content, params }: PlatformCopyPanelProps) {
   }
 
   function regenerate() {
-    setCopies(buildAllPlatformCopies({ content, params }));
+    // 模板是确定性的，单纯重算会得到完全相同的文本；轮换版本号生成新一版。
+    setVariant((prev) => prev + 1);
     setEdited({});
-    setNotice("已按当前文案与参数重新生成，之前的编辑已覆盖。");
+    setNotice("已按当前文案与参数重新生成一版新文案，之前的编辑已覆盖。");
+  }
+
+  function importToContent() {
+    if (!onImportContent) return;
+    onImportContent(copy.body);
+    setNotice("已将站内社区文案导入到手写文案，可继续编辑。");
   }
 
   async function handleCopy() {
@@ -208,6 +218,15 @@ export function PlatformCopyPanel({ content, params }: PlatformCopyPanelProps) {
         {notice && <p className="text-[11px] text-slate-500">{notice}</p>}
 
         <div className="flex flex-wrap gap-2">
+          {active === "community" && onImportContent && (
+            <button
+              type="button"
+              onClick={importToContent}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#81bfe9]/35 bg-[#eef6ff] px-3.5 py-2 text-xs font-semibold text-[#181698] hover:bg-white"
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5" />一键导入文案
+            </button>
+          )}
           <button
             type="button"
             onClick={handleCopy}

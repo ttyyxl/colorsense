@@ -7,7 +7,7 @@ import { FooterGradient } from "@/components/home/FooterGradient";
 import { Navbar } from "@/components/Navbar";
 import { useAuth } from "@/lib/useAuth";
 import { fetchCommunityFeed, submitCommunityPost } from "@/lib/client/member-c";
-import { consumeCommunityHandoff } from "@/lib/client/community-handoff";
+import { consumeCommunityHandoff, consumeCommunityHandoffImages } from "@/lib/client/community-handoff";
 import { buildCreateHref } from "@/lib/create-workbench";
 import {
   clearPublishDraft,
@@ -36,9 +36,10 @@ export default function CommunityPublishPage() {
   const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
   const [pendingFilesNotice, setPendingFilesNotice] = useState(false);
   const [draftHydratedForUid, setDraftHydratedForUid] = useState<string | null>(null);
-  // B01：创作工作台 → 发布页的一次性文案接力提示与消费去重。
+  // B01：创作工作台 → 发布页的一次性图文接力提示与消费去重。
   const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
   const [handoffConsumedForUid, setHandoffConsumedForUid] = useState<string | null>(null);
+  const [handoffFiles, setHandoffFiles] = useState<File[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -140,18 +141,20 @@ export default function CommunityPublishPage() {
     setDraftHydratedForUid(uid);
   }, [authLoading, isAuthenticated, uid, draftHydratedForUid]);
 
-  // B01：消费创作工作台接力的一次性文案。
+  // B01：消费创作工作台接力的一次性文案与图片。
   // 仅在本账号草稿恢复完成后执行，且只注入空正文，避免覆盖用户已在写的内容；
-  // consumeCommunityHandoff 读取后立即删除，StrictMode 双调用也不会重复带入。
+  // 读取后立即清空接力数据，StrictMode 双调用也不会重复带入。
   useEffect(() => {
     if (authLoading || !isAuthenticated || !uid) return;
     if (draftHydratedForUid !== uid || handoffConsumedForUid === uid) return;
     setHandoffConsumedForUid(uid);
     const handoff = consumeCommunityHandoff();
-    if (!handoff) return;
-    if (!content.trim()) {
-      setContent(handoff);
-      setHandoffNotice("已从创作工作台带入你写好的文案，可继续编辑后发布。");
+    const images = consumeCommunityHandoffImages();
+    if (images.length > 0) setHandoffFiles(images);
+    if (handoff && !content.trim()) setContent(handoff);
+    if (handoff || images.length > 0) {
+      const parts = [handoff ? "文案" : "", images.length > 0 ? `${images.length} 张图片` : ""].filter(Boolean);
+      setHandoffNotice(`已从创作工作台带入${parts.join("和")}，可继续编辑后发布。`);
     }
   }, [authLoading, isAuthenticated, uid, draftHydratedForUid, handoffConsumedForUid, content]);
 
@@ -468,6 +471,7 @@ export default function CommunityPublishPage() {
                 refreshIdempotencyKey();
               }}
               disabled={submitting}
+              initialFiles={handoffFiles}
             />
           </section>
 
