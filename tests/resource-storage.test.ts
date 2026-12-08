@@ -10,7 +10,7 @@ import { PersistentStorageAdapter } from "../src/lib/server/resources/storage.ts
 import { CloudBaseObjectStore } from "../src/lib/server/resources/cloudbase.ts";
 import { createResourceService, createCommunityResourceService } from "../src/lib/server/resources/index.ts";
 import { resourceRepository } from "../src/lib/server/resources/repository.ts";
-import { storageKey, type StoredResource, type ResourceRepository, type PrivateObjectStore } from "../src/lib/server/resources/types.ts";
+import { communityStorageKey, storageKey, type StoredResource, type ResourceRepository, type PrivateObjectStore } from "../src/lib/server/resources/types.ts";
 import { exampleMemberCAdapter } from "../examples/resources/member-c.ts";
 import { checkCompositionReadiness, COMPOSITION_COLUMNS } from "../src/lib/server/compositions/readiness.ts";
 
@@ -18,9 +18,9 @@ import { checkCompositionReadiness, COMPOSITION_COLUMNS } from "../src/lib/serve
 const png = await sharp({ create: { width: 8, height: 10, channels: 4, background: "#aaccee" } }).png().toBuffer();
 const owner = { uid: "offline-owner" }, other = { uid: "offline-other" };
 const context = { user: owner, purpose: "view" as const };
-const input = (): StorageWriteInput => ({ kind: "community_image", mediaType: "image/png", bytes: new Uint8Array(png) });
+const input = (): StorageWriteInput => ({ kind: "outfit_cover", mediaType: "image/png", bytes: new Uint8Array(png) });
 const isCode = (code: string) => (error: unknown) => error instanceof ApiError && error.code === code;
-function fixture() {
+function fixture(bucketId = "offline-private") {
     const rows = new Map<string, StoredResource>(), objects = new Map<string, Uint8Array>();
     const calls = { put: 0, read: 0, remove: 0, sign: 0 };
     const repo: ResourceRepository = {
@@ -32,12 +32,13 @@ function fixture() {
             const next = { ...row, ...patch, updatedAt: new Date().toISOString() }; rows.set(id, next); return structuredClone(next);
         },
     };
+    const objectKey = (key: string, bucket?: string) => (bucket ?? cloud.bucketId) + "/" + key;
     const cloud: PrivateObjectStore = {
-        bucketId: "offline-private",
-        put: async (key, bytes) => { calls.put++; if (objects.has(key)) throw new ApiError("CONFLICT"); objects.set(key, bytes.slice()); },
-        read: async key => { calls.read++; const bytes = objects.get(key); if (!bytes) throw new ApiError("NOT_FOUND"); return bytes.slice(); },
-        remove: async key => { calls.remove++; objects.delete(key); },
-        sign: async key => { calls.sign++; return "https://offline.invalid/temporary/" + key + "?token=offline-fixture"; },
+        bucketId,
+        put: async (key, bytes, _mediaType, bucket) => { calls.put++; const k = objectKey(key, bucket); if (objects.has(k)) throw new ApiError("CONFLICT"); objects.set(k, bytes.slice()); },
+        read: async (key, bucket) => { calls.read++; const bytes = objects.get(objectKey(key, bucket)); if (!bytes) throw new ApiError("NOT_FOUND"); return bytes.slice(); },
+        remove: async (key, bucket) => { calls.remove++; objects.delete(objectKey(key, bucket)); },
+        sign: async (key, _expiresIn, bucket) => { calls.sign++; return "https://offline.invalid/temporary/" + objectKey(key, bucket) + "?token=offline-fixture"; },
     };
     const service = new PersistentStorageAdapter(repo, cloud);
     return { rows, objects, calls, repo, cloud, service };
@@ -96,21 +97,21 @@ test("K02 caller-supplied resource id replay is immutable and never overwrites a
     const replay = await f.service.putWithId(id, input(), context);
     assert.equal(replay.resource.resourceId, first.resource.resourceId); assert.equal(f.calls.put, 1);
     await assert.rejects(() => f.service.putWithId(id, input(), { ...context, user: other }), isCode("FORBIDDEN"));
-    await assert.rejects(() => f.service.putWithId(id, { ...input(), kind: "outfit_cover" }, context), isCode("CONFLICT"));
+    await assert.rejects(() => f.service.putWithId(id, { ...input(), kind: "outfit_canvas" }, context), isCode("CONFLICT"));
     f.objects.clear();
     await assert.rejects(() => f.service.putWithId(id, input(), context), isCode("NOT_FOUND"));
 });
 
 test("K02 failed upload and unknown remote result stay non-readable and cleanup can remove the late object", async () => {
     const f = fixture();
-    f.cloud.put = async (key, bytes) => { f.objects.set(key, bytes); throw new ApiError("UPSTREAM_TIMEOUT"); };
+    f.cloud.put = async (key, bytes, _mediaType, bucket) => { f.objects.set((bucket ?? f.cloud.bucketId) + "/" + key, bytes); throw new ApiError("UPSTREAM_TIMEOUT"); };
     await assert.rejects(() => f.service.put(input(), context), isCode("UPSTREAM_TIMEOUT"));
     const row = [...f.rows.values()][0]; assert.equal(row.state, "failed");
     await assert.rejects(() => f.service.read(row, context), isCode("RESOURCE_UNAVAILABLE"));
     await f.service.remove(row, owner);
     assert.equal(f.objects.size, 0); assert.equal(f.rows.get(row.resourceId)?.state, "deleted");
     // 迟到对象仍有tombstone键可追踪，重复清理不会假装资源重生。
-    f.objects.set(row.storageKey, new Uint8Array(png)); await f.service.remove(row, owner);
+    f.objects.set(row.bucketId + "/" + row.storageKey, new Uint8Array(png)); await f.service.remove(row, owner);
     assert.equal(f.objects.size, 0);
 });
 
@@ -143,7 +144,7 @@ test("K02 async policy/deletion race, corrupt metadata and corrupt object bytes 
     const g = fixture(), second = await g.service.put(input(), context), row = g.rows.get(second.resource.resourceId)!;
     row.storageKey = "other-private/key";
     await assert.rejects(() => g.service.read(second.resource, context), isCode("RESOURCE_UNAVAILABLE")); assert.equal(g.calls.read, 0);
-    row.storageKey = storageKey(row.resourceId, row.mediaType); g.objects.set(row.storageKey, new Uint8Array([9]));
+    row.storageKey = storageKey(row.resourceId, row.mediaType); g.objects.set(row.bucketId + "/" + row.storageKey, new Uint8Array([9]));
     await assert.rejects(() => g.service.read(second.resource, context), isCode("RESOURCE_UNAVAILABLE"));
 });
 
@@ -176,15 +177,45 @@ test("K02 existing Mock and real adapter preserve the same D01 consumer contract
 });
 
 test("K03 C server service preserves C asset id/owner and sample adapter type, never reads another resource domain", async () => {
-    const f = fixture(), c = createCommunityResourceService(f.service), adapter = exampleMemberCAdapter(c), id = randomUUID();
+    const f = fixture("colorsense-private");
+    const communityStorage = new PersistentStorageAdapter(f.repo, f.cloud, {
+        communityBucketId: "colorsense-community",
+        allowedReadBucketIds: ["colorsense-community", "colorsense-private"],
+    });
+    const c = createCommunityResourceService(communityStorage), adapter = exampleMemberCAdapter(c), id = randomUUID();
     const meta = await adapter.putObject({ assetId: id, ownerUid: owner.uid, payload: { buffer: png, mimeType: "image/png", extension: ".png", width: 8, height: 10, sizeBytes: png.length } });
     assert.equal(meta.id, id); assert.equal(meta.ownerUid, owner.uid); assert.equal(meta.storageMode, "external");
+    assert.equal(meta.lifecycleState, "ready"); assert.equal(meta.resourceStatus, "active");
+    const expectedCommunityKey = communityStorageKey(id, "image/png", 1);
+    assert.equal(expectedCommunityKey, `posts/${id}/v1.png`);
+    assert.equal(f.rows.get(id)?.bucketId, "colorsense-community");
+    assert.equal(f.rows.get(id)?.storageKey, expectedCommunityKey);
+    assert.equal(f.objects.has("colorsense-community/" + expectedCommunityKey), true);
+    const fetchedMeta = await adapter.getMetadata(id);
+    assert.equal(fetchedMeta?.id, id);
+    assert.equal(fetchedMeta?.ownerUid, owner.uid);
+    assert.equal(fetchedMeta?.mimeType, "image/png");
+    assert.equal(fetchedMeta?.extension, ".png");
+    assert.equal(fetchedMeta?.lifecycleState, "ready");
+    assert.equal(fetchedMeta?.resourceStatus, "active");
     assert.deepEqual((await adapter.getObject(id))?.buffer, png);
     assert.equal((await c.getMetadata(id)).ownerUid, owner.uid);
     const privateAsset = await f.service.put({ ...input(), kind: "outfit_cover" }, context);
+    const expectedPrivateKey = storageKey(privateAsset.resource.resourceId, "image/png");
+    assert.equal(expectedPrivateKey, `d-resources/${privateAsset.resource.resourceId}/v1.png`);
+    assert.equal(f.rows.get(privateAsset.resource.resourceId)?.bucketId, "colorsense-private");
+    assert.equal(f.rows.get(privateAsset.resource.resourceId)?.storageKey, expectedPrivateKey);
+    assert.equal(f.objects.has("colorsense-private/" + expectedPrivateKey), true);
     await assert.rejects(() => c.read(privateAsset.resource.resourceId), isCode("FORBIDDEN"));
+    assert.equal(await adapter.getMetadata(privateAsset.resource.resourceId), null);
     assert.equal(await adapter.getObject(privateAsset.resource.resourceId), null);
-    assert.equal(await adapter.deleteObject(id), true); assert.equal(await adapter.getObject(id), null);
+    assert.equal(await adapter.deleteObject(id), true);
+    assert.equal(await adapter.getMetadata(id), null);
+    const tombstoneMeta = await adapter.getMetadata(id, { includeInactive: true });
+    assert.equal(tombstoneMeta?.id, id);
+    assert.equal(tombstoneMeta?.lifecycleState, "deleted");
+    assert.equal(tombstoneMeta?.resourceStatus, "deleted");
+    assert.equal(await adapter.getObject(id), null);
 });
 
 test("K02 official HTTP driver uses private bucket and authenticated binary API, no upsert/secret exposure", async () => {
@@ -213,10 +244,18 @@ test("K02 driver refuses public/missing buckets, redirects, invalid upload recei
     let calls = 0;
     const publicBucket = new CloudBaseObjectStore(config, async () => { calls++; return Response.json({ id: config.bucketId, public: true }); });
     await assert.rejects(() => publicBucket.put(key, png, "image/png"), isCode("RESOURCE_UNAVAILABLE")); assert.equal(calls, 1);
-    for (const status of [404, 302]) {
-        const blocked = new CloudBaseObjectStore(config, async () => new Response(null, { status }));
-        await assert.rejects(() => blocked.read(key), isCode(status === 404 ? "NOT_FOUND" : "UPSTREAM_ERROR"));
-    }
+    const missingBucket = new CloudBaseObjectStore(config, async () => new Response(null, { status: 404 }));
+    await assert.rejects(() => missingBucket.read(key), isCode("RESOURCE_UNAVAILABLE"));
+    const missingObject = new CloudBaseObjectStore(config, async url => String(url).includes("/bucket/")
+        ? Response.json({ id: config.bucketId, public: false })
+        : new Response(null, { status: 404 }));
+    await assert.rejects(() => missingObject.read(key), isCode("NOT_FOUND"));
+    const bucketRedirect = new CloudBaseObjectStore(config, async () => new Response(null, { status: 302 }));
+    await assert.rejects(() => bucketRedirect.read(key), isCode("UPSTREAM_ERROR"));
+    const objectRedirect = new CloudBaseObjectStore(config, async url => String(url).includes("/bucket/")
+        ? Response.json({ id: config.bucketId, public: false })
+        : new Response(null, { status: 302 }));
+    await assert.rejects(() => objectRedirect.read(key), isCode("UPSTREAM_ERROR"));
     const wrongReceipt = new CloudBaseObjectStore(config, async url => String(url).includes("/bucket/") ? Response.json({ id: config.bucketId, public: false }) : Response.json({ Id: "id", Key: "wrong" }));
     await assert.rejects(() => wrongReceipt.put(key, png, "image/png"), isCode("UPSTREAM_ERROR"));
     const unsafe = new CloudBaseObjectStore(config, async url => String(url).includes("/bucket/") ? Response.json({ id: config.bucketId, public: false }) : Response.json({ fullSignedURL: "https://other.invalid/file?token=private" }));
@@ -293,4 +332,126 @@ test("D04 production readiness probe uses shared REST with exact owner filter an
         process.env.COMPOSITIONS_DB_READY = "false";
         assert.equal((await checkCompositionReadiness(owner.uid)).databaseReady, false); assert.equal(calls, 1);
     } finally { globalThis.fetch = original; names.forEach((n, i) => { if (before[i] === undefined) delete process.env[n]; else process.env[n] = before[i]; }); }
+});
+
+test("K03 dual-bucket isolation refuses cross-bucket writes between community_image and private D kinds", async () => {
+    const f = fixture("colorsense-private");
+    await assert.rejects(
+        () => f.service.putWithId(randomUUID(), { kind: "community_image", mediaType: "image/png", bytes: new Uint8Array(png) }, context),
+        isCode("FORBIDDEN"),
+    );
+
+    const communityBucketFixture = fixture("colorsense-community");
+    const communityBoundStorage = new PersistentStorageAdapter(communityBucketFixture.repo, communityBucketFixture.cloud, {
+        communityBucketId: "colorsense-community",
+    });
+    for (const privateKind of ["outfit_cover", "outfit_canvas"] as const) {
+        await assert.rejects(
+            () => communityBoundStorage.put({ kind: privateKind, mediaType: "image/png", bytes: new Uint8Array(png) }, context),
+            isCode("FORBIDDEN"),
+        );
+    }
+    assert.equal(f.rows.size, 0);
+    assert.equal(communityBucketFixture.rows.size, 0);
+});
+
+test("K03 read, sign and remove route strictly by stored row.bucketId", async () => {
+    const f = fixture("colorsense-private");
+    const routed: { op: string; key: string; bucket?: string }[] = [];
+    const trackedCloud: PrivateObjectStore = {
+        bucketId: f.cloud.bucketId,
+        put: async (key, bytes, mediaType, bucket) => { routed.push({ op: "put", key, bucket }); return f.cloud.put(key, bytes, mediaType, bucket); },
+        read: async (key, bucket) => { routed.push({ op: "read", key, bucket }); return f.cloud.read(key, bucket); },
+        remove: async (key, bucket) => { routed.push({ op: "remove", key, bucket }); return f.cloud.remove(key, bucket); },
+        sign: async (key, expiresIn, bucket) => { routed.push({ op: "sign", key, bucket }); return f.cloud.sign(key, expiresIn, bucket); },
+    };
+    const privateStorage = new PersistentStorageAdapter(f.repo, trackedCloud);
+    const communityStorage = new PersistentStorageAdapter(f.repo, trackedCloud, {
+        communityBucketId: "colorsense-community",
+        allowedReadBucketIds: ["colorsense-community", "colorsense-private"],
+    });
+
+    const communityAsset = await communityStorage.putWithId(
+        randomUUID(),
+        { kind: "community_image", mediaType: "image/png", bytes: new Uint8Array(png) },
+        context,
+    );
+    const privateAsset = await privateStorage.put(
+        { kind: "outfit_cover", mediaType: "image/png", bytes: new Uint8Array(png) },
+        context,
+    );
+
+    await communityStorage.read(communityAsset.resource, context);
+    const signedCommunity = await communityStorage.createSignedUrl(communityAsset.resource, context, 60);
+    assert.match(signedCommunity.url, /\/colorsense-community\/posts\//);
+    await communityStorage.remove(communityAsset.resource, owner);
+
+    await privateStorage.read(privateAsset.resource, context);
+    const signedPrivate = await privateStorage.createSignedUrl(privateAsset.resource, context, 60);
+    assert.match(signedPrivate.url, /\/colorsense-private\/d-resources\//);
+    await privateStorage.remove(privateAsset.resource, owner);
+
+    const communityOps = routed.filter(entry => entry.key.startsWith("posts/"));
+    const privateOps = routed.filter(entry => entry.key.startsWith("d-resources/"));
+    assert.deepEqual(communityOps.map(entry => entry.op), ["put", "read", "sign", "remove"]);
+    assert.ok(communityOps.every(entry => entry.bucket === "colorsense-community"));
+    assert.deepEqual(privateOps.map(entry => entry.op), ["put", "read", "sign", "remove"]);
+    assert.ok(privateOps.every(entry => entry.bucket === "colorsense-private"));
+    assert.equal(f.objects.size, 0);
+});
+
+test("K03 legacy community_image in colorsense-private remains readable and removable while new uploads target colorsense-community", async () => {
+    const f = fixture("colorsense-private");
+    const communityStorage = new PersistentStorageAdapter(f.repo, f.cloud, {
+        communityBucketId: "colorsense-community",
+        allowedReadBucketIds: ["colorsense-community", "colorsense-private"],
+    });
+    const c = createCommunityResourceService(communityStorage);
+    const adapter = exampleMemberCAdapter(c);
+
+    const legacyId = randomUUID();
+    const legacyKey = storageKey(legacyId, "image/png");
+    const now = new Date().toISOString();
+    const { createHash } = await import("node:crypto");
+    await f.repo.insert({
+        resourceId: legacyId,
+        ownerUserId: owner.uid,
+        ownerUid: owner.uid,
+        kind: "community_image",
+        mediaType: "image/png",
+        mimeType: "image/png",
+        access: "private",
+        version: 1,
+        status: "active",
+        state: "ready",
+        createdAt: now,
+        updatedAt: now,
+        bucketId: "colorsense-private",
+        storageKey: legacyKey,
+        sizeBytes: png.length,
+        checksum: createHash("sha256").update(png).digest("hex"),
+        width: 8,
+        height: 10,
+    });
+    f.objects.set("colorsense-private/" + legacyKey, new Uint8Array(png));
+
+    const loadedLegacy = await adapter.getObject(legacyId);
+    assert.ok(loadedLegacy);
+    assert.deepEqual(loadedLegacy.buffer, png);
+
+    const newId = randomUUID();
+    await adapter.putObject({
+        assetId: newId,
+        ownerUid: owner.uid,
+        payload: { buffer: png, mimeType: "image/png", extension: ".png", width: 8, height: 10, sizeBytes: png.length },
+    });
+    assert.equal(f.rows.get(newId)?.bucketId, "colorsense-community");
+    assert.equal(f.rows.get(newId)?.storageKey, communityStorageKey(newId, "image/png", 1));
+    assert.equal(f.objects.has("colorsense-community/" + communityStorageKey(newId, "image/png", 1)), true);
+
+    assert.equal(await adapter.deleteObject(legacyId), true);
+    assert.equal(f.objects.has("colorsense-private/" + legacyKey), false);
+    assert.equal(f.rows.get(legacyId)?.state, "deleted");
+    assert.equal(f.rows.get(legacyId)?.status, "deleted");
+    assert.equal(await adapter.getObject(legacyId), null);
 });

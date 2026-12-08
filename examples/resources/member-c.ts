@@ -5,9 +5,19 @@ import { ApiError } from "../../src/lib/shared/api-types";
 
 /** C维护自己的wrapper与接入开关；本示例不注册、不改变任何C路由。 */
 export function exampleMemberCAdapter(service = createCommunityResourceService()): CommunityMediaStorageAdapter {
-    const meta = (row: StoredResource): CommunityMediaAssetMeta => ({ id: row.resourceId, ownerUid: row.ownerUserId,
-        mimeType: row.mediaType, sizeBytes: row.sizeBytes, width: row.width, height: row.height,
-        extension: EXTENSIONS[row.mediaType], storageMode: "external", createdAt: row.createdAt });
+    const meta = (row: StoredResource): CommunityMediaAssetMeta => ({
+        id: row.resourceId,
+        ownerUid: row.ownerUserId,
+        mimeType: row.mediaType,
+        sizeBytes: row.sizeBytes,
+        width: row.width,
+        height: row.height,
+        extension: EXTENSIONS[row.mediaType],
+        storageMode: "external",
+        createdAt: row.createdAt,
+        lifecycleState: row.state,
+        resourceStatus: row.status,
+    });
     const absent = (error: unknown) => error instanceof ApiError && ["NOT_FOUND", "FORBIDDEN", "RESOURCE_UNAVAILABLE"].includes(error.code);
     return {
         storageMode: "external",
@@ -15,6 +25,18 @@ export function exampleMemberCAdapter(service = createCommunityResourceService()
             // ownerUid必须取C requireMemberCUser的结果，不得来自上传请求体。
             const row = await service.put({ resourceId: assetId, ownerUid, mimeType: payload.mimeType, bytes: payload.buffer });
             return meta(row);
+        },
+        async getMetadata(id, options) {
+            try {
+                const row = await service.getMetadata(id);
+                if (!options?.includeInactive && (row.status !== "active" || row.state !== "ready")) {
+                    return null;
+                }
+                return meta(row);
+            } catch (error) {
+                if (absent(error)) return null;
+                throw error;
+            }
         },
         async getObject(id) {
             try {

@@ -3,15 +3,50 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 
-const chrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
+function findChromeExecutable() {
+    const candidates = [];
+    if (process.env.CHROME_EXECUTABLE_PATH?.trim()) {
+        candidates.push(process.env.CHROME_EXECUTABLE_PATH.trim());
+    }
+    try {
+        const localConfigPath = path.join(process.cwd(), ".tools", "chrome-local.json");
+        if (existsSync(localConfigPath)) {
+            const parsed = JSON.parse(readFileSync(localConfigPath, "utf8"));
+            if (typeof parsed?.chromeExecutablePath === "string" && parsed.chromeExecutablePath.trim()) {
+                candidates.push(parsed.chromeExecutablePath.trim());
+            }
+        }
+    } catch {
+        // Optional local Chrome config may be absent or unreadable.
+    }
+    if (process.env.LOCALAPPDATA) {
+        candidates.push(path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe"));
+    }
+    for (const root of [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]]) {
+        if (root) {
+            candidates.push(path.join(root, "Google", "Chrome", "Application", "chrome.exe"));
+        }
+    }
+    candidates.push("C:/Program Files/Google/Chrome/Application/chrome.exe");
+    for (const candidate of candidates) {
+        try {
+            if (existsSync(candidate)) return candidate;
+        } catch {
+            // Sandbox may deny probing user-local AppData paths.
+        }
+    }
+    return null;
+}
+
+const chrome = findChromeExecutable();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 test("D04-01 actual browser PNG dimensions, layer pixels, rotation, missing assets, font failure and cancellation (offline fixtures only)",
-    { skip: !existsSync(chrome), timeout: 45000 }, async () => {
+    { skip: !chrome, timeout: 45000 }, async () => {
     const source = `
 import { renderCompositionImages } from './src/lib/composition/persistence/render-image.ts';
 window.__d04result = (async () => {
