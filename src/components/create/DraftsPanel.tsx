@@ -7,6 +7,7 @@ import type { DraftSummary } from "@/lib/creation-draft-schema";
 interface DraftsPanelProps {
   open: boolean;
   loading: boolean;
+  error?: boolean;
   drafts: DraftSummary[];
   onClose: () => void;
   onLoad: (id: string) => void;
@@ -32,7 +33,7 @@ function formatTime(iso: string): string {
   }
 }
 
-export function DraftsPanel({ open, loading, drafts, onClose, onLoad, onDelete, onNew }: DraftsPanelProps) {
+export function DraftsPanel({ open, loading, error = false, drafts, onClose, onLoad, onDelete, onNew }: DraftsPanelProps) {
   useEffect(() => {
     if (!open) return;
     function onKey(event: KeyboardEvent) {
@@ -72,7 +73,11 @@ export function DraftsPanel({ open, loading, drafts, onClose, onLoad, onDelete, 
             </p>
           )}
           {!loading && drafts.length === 0 && (
-            <p className="py-10 text-center text-sm text-slate-400">还没有草稿，创作时点击「保存草稿」即可随时回来继续。</p>
+            <p className={`py-10 text-center text-sm ${error ? "text-rose-600" : "text-slate-400"}`}>
+              {error
+                ? "草稿服务暂不可用（数据库表可能尚未创建），当前仍可继续创作。"
+                : "还没有草稿，创作时点击「保存草稿」即可随时回来继续。"}
+            </p>
           )}
           {!loading &&
             drafts.map((draft) => (
