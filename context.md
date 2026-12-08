@@ -68,3 +68,23 @@
 - 按用户授权从70935fc0ecd8cb910b799669b50de0a396f7dde9创建feature/d02-d04-integration；创建前本地及远程均无同名分支。原D01、D02和全组集成分支指针不变。
 - 精确核对118个D相关文件：代码、Mock/SVG、SQL/只读检查、测试、交付文档及截图记录；context仅D开发追加，Navbar仅两处创作入口。文本敏感扫描和35张演示截图检查未发现凭证或真实用户资料，环境、缓存及三份前期报告/契约不纳入。
 - PR预期目标feature/full-project-sync-20261202仍在3e641f4；本分支起点比它多6个已存在的main历史提交（含D01/C）。本次不调整该基线、不创建PR、不合并、不执行SQL或修改环境。提交使用用户指定信息，推送结果以Git实际反馈为准。
+
+## 2026-12-07 · K02/K03真实资源存储与D04启用准备
+- 在feature/d02-d04-integration@dd8d91f上新增服务端PersistentStorageAdapter，保持D01 put/read/remove契约；通过官方CloudBase PG Storage HTTP API上传/读取/删除私有对象，复用现有服务端Key与PostgREST，无新增SDK或依赖。默认私有，稳定UUID与真实storageKey、owner、MIME/尺寸/校验和持久化；URL仅按需短时生成，不入库。
+- 新增D独立cs_resources迁移/回滚及存储RLS只读预检，仅生成文件，未执行。先登记再上传、确认后ready；异常保留待核实状态、软删除及可重试清理tombstone。普通消费核对真实元数据归属/版本/用途；C有固定community_image范围的受信后端入口与符合既有Adapter类型的可编译示例，C仍负责代理响应前的业务授权和自身接线，未改C文件或接口。
+- D04新增只读就绪探测及具体阻塞提示：开关关闭或配置缺失时零DB调用；开启后仅按已验证uid查询完整D04列，不把可读当作写权限已验收。第1/2/3/11条既有预检已取得，第4–10条和实际REST角色/迁移创建者仍待维护者补齐；未迁移、未设置COMPOSITIONS_DB_READY或RESOURCES_DB_READY。
+- 相关94/94（新增20组）、离线196/196、Lint及当前项目类型检查320根文件通过。首轮真实Adapter未兼容完整元数据作为ResourceReference的结构子类型用法，已修正被测代码按id/version投影，保持D01原契约和权限断言；未放宽测试。真实CloudBase上传/读取/迁移、浏览器及双用户云端验收未运行，测试仅使用隔离对象/PG替身和fake fetch。
+- 接入短说明：docs/ColorSense_K02K03_服务端接入与D04启用.md；.env.example仅补充默认false的配置模板，真实环境文件未读写。A/B/C、D01、D04既有Repository/SQL、历史文档和图片保留；未新增截图、未暂存/提交/推送/合并，等待人工验收。
+
+
+## 2026-12-07 · D04-01封面与预览资源化
+- 在既有D04布局保存上新增版本化media JSONB引用和封面投影同写；旧null快照保持兼容，无新增列/迁移或D01类型变更。客户端按冻结逻辑坐标导出540×675/1080×1350 PNG，纯色及演示素材限定，私图经D04作品鉴权字节代理读取。
+- 新增媒体保存/回查/读取API，复用C身份与K03；不信任客户端owner或任意resourceId。保留revision/client_request_id幂等，稳定操作ID绑定资源；超时、取消及并发结果未知时回查，不在finally删候选，不自动清理旧图。私人保存不扩大B/C用途或自动投稿。
+- 定向D回归111/111和本机合成素材Chrome PNG检查1/1通过；Lint、适用noEmit类型检查通过。初次测试的SDK Node26静态导入、测试本机DNS隔离及旧导出文案兼容已在本轮文件中修正，未放宽断言/Mock。真实CloudBase/D04业务写入、SQL及已登录页面端到端验收未运行。
+- 交付说明：docs/ColorSense_D04-01_封面与预览资源化交付说明.md。保留原有用户工作，不改真实环境、权限、A/B/C业务；未暂存/提交/推送，等待人工验收。
+
+
+## 2026-12-07 · D04-01阶段Git交付整理
+- 用户批准在当前feature/d02-d04-integration提交并推送，不创建PR或合并。核对origin对应分支与本地基线均为dd8d91f；D01公共源码/测试已在历史中，无重复新增。
+- 精确筛选32个D交付文件：D04-01的11新增/8修改，另含K03源码、测试、正式接入说明/示例、本地smoke工具、测试必需的cs_resources up/rollback及接入文档引用的只读预检。reports、前期审查/契约、其余部署准备SQL、.env.example和真实配置均保留排除，未新增截图/日志。
+- 提交前重新验证D模块111/111、合成素材本机Chrome 1/1、ESLint、noEmit类型检查330根文件通过；敏感特征扫描无发现，原有工作保留。未执行SQL或真实云端业务测试；提交与推送结果以实际Git反馈为准。
