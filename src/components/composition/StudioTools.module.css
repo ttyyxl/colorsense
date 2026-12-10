@@ -13,13 +13,110 @@
 .workspace { min-width: 0; color: var(--color-primary-deep); }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .canvasWell { min-width: 0; padding: 12px; border-radius: 22px; border: 1px solid var(--glass-border); background: rgba(225, 240, 255, .5); }
-.canvas { position: relative; isolation: isolate; width: 100%; max-width: 620px; margin: 0 auto; overflow: hidden; border-radius: 14px; box-shadow: 0 10px 30px rgba(40, 87, 150, .07); }
+.canvas { position: relative; isolation: isolate; width: 100%; margin: 0; overflow: hidden; border-radius: 14px; box-shadow: 0 10px 30px rgba(40, 87, 150, .07); }
 .tools { min-width: 0; color: var(--color-primary-deep); }
 .tools button, .toolbar button { border: 1px solid var(--glass-border); background-color: rgba(255,255,255,.85); color: var(--color-primary-deep); min-height: 40px; border-radius: 10px; }
 .tools button:not(:disabled):hover, .toolbar button:not(:disabled):hover { border-color: var(--color-primary); background-color: #e8f3ff; }
 .tools button:focus-visible, .toolbar button:focus-visible, .tools input:focus-visible, .tools summary:focus-visible { outline-color: var(--color-primary); }
 .tools input[type="range"] { accent-color: var(--color-primary); }
-@media (min-width: 1024px) { .layout { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; } }
-@media (min-width: 1280px) { .layout { grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; } }
 
-.panelHeading { padding: 12px 0; }
+.wardrobePanel, .canvasColumn { min-width: 0; }
+.canvasColumn { display: block; }
+.canvasWell { width: 100%; }
+@media (min-width: 1180px) {
+  .layout {
+    --wardrobe-width: 400px;
+    --toolbar-width: 48px;
+    --panel-width: 210px;
+    grid-template-columns: var(--wardrobe-width) minmax(0, 1fr) var(--toolbar-width);
+    grid-template-areas: "wardrobe canvas rail";
+    gap: 16px;
+    justify-content: normal;
+    justify-items: stretch;
+    align-items: stretch;
+  }
+  .layout[data-panel-open="true"] {
+    grid-template-columns: var(--wardrobe-width) minmax(0, 1fr) var(--panel-width) var(--toolbar-width);
+    grid-template-areas: "wardrobe canvas panel rail";
+  }
+  .wardrobePanel {
+    grid-area: wardrobe;
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .canvasColumn { grid-area: canvas; min-height: 0; }
+  .layout .tools { display: contents; }
+  .layout[data-panel-open] .tools .toolRail { grid-area: rail; width: var(--toolbar-width); }
+  .layout .toolPanel { grid-area: panel; width: 100%; }
+
+  /* 桌面衣橱跟随画布列的实际高度，内部列表使用剩余空间。 */
+  .wardrobePanel :global(.wardrobe-content),
+  .wardrobePanel :global(.wardrobe-picker) {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+  .wardrobePanel :global(.wardrobe-header) { display: block; flex: 0 0 auto; }
+  .wardrobePanel :global(.wardrobe-sources) { margin-top: 12px; flex-wrap: wrap; border-radius: 12px; }
+  .wardrobePanel :global(.wardrobe-categories) { flex-wrap: wrap; gap: 12px; flex: 0 0 auto; }
+  .wardrobePanel :global(.wardrobe-arrows) { display: none; }
+  .wardrobePanel :global(.wardrobe-items) {
+    display: grid;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    overflow: hidden;
+    align-content: stretch;
+  }
+  .wardrobePanel :global(.wardrobe-item[data-page-visible="false"]) {
+    display: none;
+  }
+  .wardrobePanel :global(.wardrobe-items[data-rows="1"]) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .wardrobePanel :global(.wardrobe-item) {
+    width: auto;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+  }
+  .wardrobePanel :global(.wardrobe-item > button) {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .wardrobePanel :global(.wardrobe-image) {
+    height: clamp(72px, 10vh, 110px);
+    min-height: 72px;
+    flex: 1 1 auto;
+  }
+  .wardrobePanel :global(.wardrobe-empty) { flex: 1 1 auto; min-height: 0; }
+  .wardrobePanel :global(.wardrobe-pagination) { display: flex; }
+  .wardrobePanel :global(.wardrobe-footer) { flex: 0 0 auto; margin-top: auto; padding-top: 8px; }
+}
+@media (min-width: 1440px) {
+  .layout { --panel-width: 240px; }
+}
+
+
+/* A closed tool group contains only the rail: no hidden panel track. */
+.tools { display: grid; grid-template-columns: 48px; gap: 12px; justify-content: end; align-items: start; }
+.tools[data-panel-open="true"] { grid-template-columns: minmax(0, 1fr) 48px; }
+.toolRail { grid-column: 1; grid-row: 1; width: 48px; padding: 4px 3px; display: flex; flex-direction: column; gap: 8px; }
+.tools[data-panel-open="true"] .toolRail { grid-column: 2; }
+.toolPanel { grid-column: 1; grid-row: 1; min-width: 0; }
+.toolEntry { position: relative; }
+.tools .toolButton { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-color: transparent; background: transparent; }
+.tools .toolButton[aria-expanded="true"] { color: #356eca; background: #e3efff; border-color: #c4daf7; box-shadow: inset 3px 0 #578af4; }
+.tooltip { position: absolute; right: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 7px 10px; border-radius: 8px; background: #324b6c; color: white; font-size: 12px; white-space: nowrap; opacity: 0; visibility: hidden; pointer-events: none; z-index: 30; }
+.toolEntry:hover .tooltip, .toolEntry:focus-within .tooltip { opacity: 1; visibility: visible; }
+@media (max-width: 1179px) {
+  .tools { width: 100%; }
+  .toolPanel { width: 100%; max-width: 480px; justify-self: end; }
+}
