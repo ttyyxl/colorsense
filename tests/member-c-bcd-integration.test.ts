@@ -268,7 +268,11 @@ test("B -> C integration: handoff storage one-time consumption + create href + m
   try {
     assert.equal(buildCreateHref({ source: "community", mode: "manual" }), "/create?mode=manual&source=community");
     assert.equal(writeCommunityHandoff("  早春鹅黄开衫搭配灵感  "), true);
-    assert.equal(consumeCommunityHandoff(), "早春鹅黄开衫搭配灵感");
+    assert.deepEqual(consumeCommunityHandoff(), {
+      content: "早春鹅黄开衫搭配灵感",
+      title: "",
+      tags: [],
+    });
     assert.equal(consumeCommunityHandoff(), null);
 
     harness.setActor({ uid: "b-user-1", email: "b1@example.com" });

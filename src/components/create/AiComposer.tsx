@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2, Sparkles } from "lucide-react";
 import { StyleImageCard } from "@/components/StyleImageCard";
@@ -40,14 +40,22 @@ export function AiComposer({
 }: AiComposerProps) {
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [records, setRecords] = useState<Diagnosis[]>([]);
+  const startedRef = useRef(false);
 
   useEffect(() => {
-    if (!active || state !== "idle") return;
-    let cancelled = false;
+    if (!active || state !== "idle" || startedRef.current) return;
+    // 用 ref 标记已发起请求：React 18 StrictMode 会挂载-卸载-重挂载，
+    // 旧的 cancelled 标记会把唯一在途的响应丢弃，导致页面永远停留在加载态。
+    startedRef.current = true;
     setState("loading");
+    if (process.env.NODE_ENV !== "production") {
+      console.info("[create] 开始读取诊断记录");
+    }
     listUserDiagnoses()
       .then((list) => {
-        if (cancelled) return;
+        if (process.env.NODE_ENV !== "production") {
+          console.info("[create] 诊断记录返回", { total: list.length });
+        }
         const usable = filterGeneratableDiagnoses(list);
         setRecords(usable);
         // 仅在父组件尚未指定选中项时自动选择（入口 query 或草稿载入已指定则不覆盖）。
@@ -57,14 +65,17 @@ export function AiComposer({
         }
         setState("ready");
       })
-      .catch(() => {
-        if (!cancelled) setState("error");
+      .catch((error) => {
+        console.warn("[create] 读取诊断记录失败", error);
+        setState("error");
       });
-    return () => {
-      cancelled = true;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, state]);
+
+  function retryLoad() {
+    startedRef.current = false;
+    setState("idle");
+  }
 
   const selected = useMemo(
     () => records.find((item) => item.id === selectedId) ?? records[0] ?? null,
@@ -89,7 +100,14 @@ export function AiComposer({
   if (state === "error") {
     return (
       <div className="rounded-2xl border border-[#81bfe9]/20 bg-white/60 px-5 py-8 text-sm text-slate-500">
-        诊断记录读取失败，你仍可使用普通图文模式自由创作。
+        <p>诊断记录读取失败，你仍可使用普通图文模式自由创作。</p>
+        <button
+          type="button"
+          onClick={retryLoad}
+          className="mt-3 rounded-xl border border-[#81bfe9]/30 bg-white px-4 py-2 text-sm font-semibold text-[#181698] hover:bg-[#eef6ff]"
+        >
+          重试
+        </button>
       </div>
     );
   }

@@ -2,6 +2,11 @@
 
 import { getCloudBaseAuth } from "@/lib/cloudbase";
 
+/** 站内 API 超时：避免网络异常时页面无限停留在加载态。 */
+const API_TIMEOUT_MS = 20_000;
+/** 读取登录态超时：CloudBase SDK 在会话失效时可能长时间不返回。 */
+const TOKEN_TIMEOUT_MS = 8_000;
+
 /** 获取当前登录态 access token（未登录时为 null）。 */
 export async function getAuthToken(): Promise<string | null> {
   const auth = getCloudBaseAuth();
@@ -10,9 +15,15 @@ export async function getAuthToken(): Promise<string | null> {
   }
 
   try {
-    const result = await auth.getAccessToken();
+    const result = await Promise.race([
+      auth.getAccessToken(),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error("登录状态读取超时，请重新登录后再试。")), TOKEN_TIMEOUT_MS);
+      }),
+    ]);
     return result?.accessToken ?? null;
-  } catch {
+  } catch (error) {
+    console.warn("[api] 获取登录态失败", error);
     return null;
   }
 }
@@ -24,7 +35,17 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
-  return fetch(input, { ...init, headers });
+
+  // 调用方显式传入 signal 时以调用方为准，否则加默认超时。
+  const signal = init.signal ?? AbortSignal.timeout(API_TIMEOUT_MS);
+  try {
+    return await fetch(input, { ...init, headers, signal });
+  } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      throw new Error("请求超时，请检查网络后重试。");
+    }
+    throw error;
+  }
 }
 
 export async function apiJson<T>(input: string, init: RequestInit = {}): Promise<T> {

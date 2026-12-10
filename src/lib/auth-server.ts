@@ -16,6 +16,8 @@ export interface AuthenticatedUser {
 }
 
 const ENV_ID = process.env.NEXT_PUBLIC_CLOUDBASE_ENV_ID;
+/** 单次网关调用超时（毫秒）。 */
+const GATEWAY_TIMEOUT_MS = 5_000;
 
 function gatewayBase() {
   if (!ENV_ID) {
@@ -37,6 +39,8 @@ async function callGateway(path: string, token: string): Promise<Record<string, 
     const response = await fetch(`${gatewayBase()}${path}`, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
       cache: "no-store",
+      // 网关无响应时快速失败，避免 API 请求一直挂起（前端会一直停留在加载态）。
+      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
     });
     if (!response.ok) {
       return null;
