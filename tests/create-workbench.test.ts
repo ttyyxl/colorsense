@@ -141,7 +141,17 @@ test("parseCommunityHandoff validates version and content", () => {
   assert.equal(parseCommunityHandoff("not-json"), null);
   assert.equal(parseCommunityHandoff(JSON.stringify({ version: 2, content: "x" })), null);
   assert.equal(parseCommunityHandoff(JSON.stringify({ version: 1, content: "  " })), null);
-  assert.equal(parseCommunityHandoff(JSON.stringify({ version: 1, content: " 你好 " })), "你好");
+  assert.deepEqual(parseCommunityHandoff(JSON.stringify({ version: 1, content: " 你好 " })), {
+    content: "你好",
+    title: "",
+    tags: [],
+  });
+  assert.deepEqual(
+    parseCommunityHandoff(
+      JSON.stringify({ version: 1, content: "正文", title: " 标题 ", tags: ["#穿搭", "穿搭", "  "] }),
+    ),
+    { content: "正文", title: "标题", tags: ["穿搭"] },
+  );
 });
 
 test("community handoff is written once and consumed once", () => {
@@ -155,9 +165,16 @@ test("community handoff is written once and consumed once", () => {
   };
   try {
     assert.equal(writeCommunityHandoff("  "), false);
-    assert.equal(writeCommunityHandoff(" 今日穿搭 "), true);
+    assert.equal(
+      writeCommunityHandoff(" 今日穿搭 ", [], { title: " 今日标题 ", tags: ["#日常穿搭", "日常穿搭"] }),
+      true,
+    );
     assert.ok(store.has(COMMUNITY_HANDOFF_KEY));
-    assert.equal(consumeCommunityHandoff(), "今日穿搭");
+    assert.deepEqual(consumeCommunityHandoff(), {
+      content: "今日穿搭",
+      title: "今日标题",
+      tags: ["日常穿搭"],
+    });
     assert.equal(store.has(COMMUNITY_HANDOFF_KEY), false);
     assert.equal(consumeCommunityHandoff(), null);
   } finally {

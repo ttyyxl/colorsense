@@ -14,20 +14,33 @@ import { CreationParamsSchema } from "./create-parameters";
 export const DraftModeSchema = z.enum(["manual", "ai"]);
 export type DraftMode = z.infer<typeof DraftModeSchema>;
 
+const MAX_MATERIAL_COUNT = 9;
+
 const NoneMaterialSchema = z.object({ kind: z.literal("none") });
-const WardrobeMaterialSchema = z.object({
-  kind: z.literal("wardrobe"),
+const WardrobeRefSchema = z.object({
   itemId: z.string().min(1).max(80),
   name: z.string().max(120),
   imageUrl: z.string().max(2000),
 });
+// 兼容早期单选草稿（itemId/name/imageUrl）与当前多选草稿（items）。
+const WardrobeMaterialSchema = z.object({
+  kind: z.literal("wardrobe"),
+  items: z.array(WardrobeRefSchema).max(MAX_MATERIAL_COUNT).optional(),
+  itemId: z.string().min(1).max(80).optional(),
+  name: z.string().max(120).optional(),
+  imageUrl: z.string().max(2000).optional(),
+});
+// 兼容早期只记录单个文件名的草稿与当前多文件草稿（files）。
 const UploadMaterialSchema = z.object({
   kind: z.literal("upload"),
-  name: z.string().max(200),
+  files: z.array(z.object({ name: z.string().max(200) })).max(MAX_MATERIAL_COUNT).optional(),
+  name: z.string().max(200).optional(),
 });
+// 兼容早期单选 schemeId 与当前多选 schemeIds。
 const VirtualMaterialSchema = z.object({
   kind: z.literal("virtual"),
-  schemeId: z.string().min(1).max(80),
+  schemeIds: z.array(z.string().min(1).max(80)).max(MAX_MATERIAL_COUNT).optional(),
+  schemeId: z.string().min(1).max(80).optional(),
 });
 const OutfitMaterialSchema = z.object({
   kind: z.literal("outfit"),

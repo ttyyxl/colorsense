@@ -38,24 +38,24 @@ test("materialToDraft: none", () => {
 });
 
 test("materialToDraft: wardrobe 只保留引用字段", () => {
-  const draft = materialToDraft({ kind: "wardrobe", item: wardrobeItem() });
+  const draft = materialToDraft({ kind: "wardrobe", items: [wardrobeItem()] });
   assert.equal(draft.kind, "wardrobe");
   if (draft.kind === "wardrobe") {
-    assert.equal(draft.itemId, "w-1");
-    assert.equal(draft.name, "白色衬衫");
-    assert.equal(draft.imageUrl, "https://example.com/shirt.jpg");
+    assert.deepEqual(draft.items, [
+      { itemId: "w-1", name: "白色衬衫", imageUrl: "https://example.com/shirt.jpg" },
+    ]);
   }
 });
 
 test("materialToDraft: upload 丢弃 object URL，只保留文件名", () => {
-  const draft = materialToDraft({ kind: "upload", url: "blob:http://localhost/abc", name: "look.png" });
-  assert.deepEqual(draft, { kind: "upload", name: "look.png" });
+  const draft = materialToDraft({ kind: "upload", files: [{ url: "blob:http://localhost/abc", name: "look.png" }] });
+  assert.deepEqual(draft, { kind: "upload", files: [{ name: "look.png" }] });
 });
 
 test("materialToDraft: virtual / outfit 只保留引用", () => {
-  assert.deepEqual(materialToDraft({ kind: "virtual", scheme: VIRTUAL_SCHEMES[0] }), {
+  assert.deepEqual(materialToDraft({ kind: "virtual", schemes: [VIRTUAL_SCHEMES[0]] }), {
     kind: "virtual",
-    schemeId: VIRTUAL_SCHEMES[0].id,
+    schemeIds: [VIRTUAL_SCHEMES[0].id],
   });
   assert.deepEqual(materialToDraft({ kind: "outfit", record: outfitRecord(), lookIndex: 2 }), {
     kind: "outfit",
@@ -69,20 +69,20 @@ test("draftToMaterial 往返还原", () => {
 
   assert.equal(roundtrip({ kind: "none" }).kind, "none");
 
-  const w = roundtrip({ kind: "wardrobe", item: wardrobeItem() });
+  const w = roundtrip({ kind: "wardrobe", items: [wardrobeItem()] });
   assert.equal(w.kind, "wardrobe");
-  if (w.kind === "wardrobe") assert.equal(w.item.id, "w-1");
+  if (w.kind === "wardrobe") assert.equal(w.items[0]?.id, "w-1");
 
-  const u = roundtrip({ kind: "upload", url: "blob:x", name: "a.png" });
+  const u = roundtrip({ kind: "upload", files: [{ url: "blob:x", name: "a.png" }] });
   assert.equal(u.kind, "upload");
   if (u.kind === "upload") {
-    assert.equal(u.url, "");
-    assert.equal(u.name, "a.png");
+    assert.equal(u.files[0]?.url, "");
+    assert.equal(u.files[0]?.name, "a.png");
   }
 
-  const v = roundtrip({ kind: "virtual", scheme: VIRTUAL_SCHEMES[1] });
+  const v = roundtrip({ kind: "virtual", schemes: [VIRTUAL_SCHEMES[1]] });
   assert.equal(v.kind, "virtual");
-  if (v.kind === "virtual") assert.equal(v.scheme.id, VIRTUAL_SCHEMES[1].id);
+  if (v.kind === "virtual") assert.equal(v.schemes[0]?.id, VIRTUAL_SCHEMES[1].id);
 
   const o = roundtrip({ kind: "outfit", record: outfitRecord(), lookIndex: 1 });
   assert.equal(o.kind, "outfit");
@@ -90,6 +90,25 @@ test("draftToMaterial 往返还原", () => {
     assert.equal(o.record.id, "o-1");
     assert.equal(o.lookIndex, 1);
   }
+});
+
+test("draftToMaterial: 兼容早期单选草稿", () => {
+  const wardrobe = draftToMaterial({
+    kind: "wardrobe",
+    itemId: "w-old",
+    name: "旧衬衫",
+    imageUrl: "https://example.com/old.jpg",
+  });
+  assert.equal(wardrobe.kind, "wardrobe");
+  if (wardrobe.kind === "wardrobe") assert.equal(wardrobe.items[0]?.id, "w-old");
+
+  const upload = draftToMaterial({ kind: "upload", name: "old.png" });
+  assert.equal(upload.kind, "upload");
+  if (upload.kind === "upload") assert.equal(upload.files[0]?.name, "old.png");
+
+  const virtual = draftToMaterial({ kind: "virtual", schemeId: VIRTUAL_SCHEMES[0].id });
+  assert.equal(virtual.kind, "virtual");
+  if (virtual.kind === "virtual") assert.equal(virtual.schemes[0]?.id, VIRTUAL_SCHEMES[0].id);
 });
 
 test("draftToMaterial: 失效的虚拟方案回退为 none", () => {

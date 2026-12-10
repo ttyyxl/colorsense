@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check, Copy, Download, ExternalLink, Loader2, Send, X } from "lucide-react";
 import { apiFetch } from "@/lib/client/api";
 import { submitCommunityPost } from "@/lib/client/member-c";
+import { fetchImageFile } from "@/lib/client/share-images";
 import { useAuth } from "@/lib/useAuth";
 import {
   PLATFORM_DEFINITIONS,
@@ -24,9 +25,11 @@ interface DistributionDialogProps {
   onClose: () => void;
   content: string;
   params: CreationParams;
-  /** 当前可分发图片；虚拟方案或未生成图卡时为 null。 */
-  imageUrl: string | null;
+  /** 当前可分发图片（最多 9 张）；虚拟方案或未生成图卡时为空数组。 */
+  imageUrls: string[];
   mode: CreateMode;
+  /** 打开小红书笔记预览与辅助发布面板。 */
+  onOpenXhsPublish?: (copy: PlatformCopy) => void;
 }
 
 /** 有网页发布入口的外部平台；朋友圈没有开放网页入口。 */
@@ -35,20 +38,6 @@ const EXTERNAL_PUBLISH_LINKS: Partial<Record<PlatformKey, string>> = {
   douyin: "https://creator.douyin.com/creator-micro/content/upload",
   weibo: "https://weibo.com",
 };
-
-const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-
-async function fetchImageFile(url: string): Promise<File> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("图片读取失败，请重新选择素材后再试。");
-  const blob = await response.blob();
-  const mime = (blob.type || response.headers.get("content-type") || "").split(";")[0]?.trim().toLowerCase() ?? "";
-  if (!ALLOWED_IMAGE_MIME.has(mime)) throw new Error("图片格式不支持，仅支持 JPG、PNG、WebP 或 GIF。");
-  if (blob.size > MAX_IMAGE_BYTES) throw new Error("图片超过 8 MB，请压缩后再发布。");
-  const ext = mime.split("/")[1] || "jpg";
-  return new File([blob], `colorsense-share.${ext}`, { type: mime });
-}
 
 async function uploadCommunityMedia(file: File): Promise<{ url: string; width?: number; height?: number }> {
   const form = new FormData();
@@ -77,7 +66,15 @@ function createIdempotencyKey(): string {
  * - 站内社区：直接上传图片并提交审核；
  * - 外部平台：无开放发布接口，提供复制文案、下载图片、打开发布页与手动标记状态。
  */
-export function DistributionDialog({ open, onClose, content, params, imageUrl, mode }: DistributionDialogProps) {
+export function DistributionDialog({
+  open,
+  onClose,
+  content,
+  params,
+  imageUrls,
+  mode,
+  onOpenXhsPublish,
+}: DistributionDialogProps) {
   const { isAuthenticated, loading: authLoading } = useAuth();
   const copies = useMemo(() => buildAllPlatformCopies({ content, params }), [content, params]);
   const externalPlatforms = useMemo(
@@ -116,20 +113,22 @@ export function DistributionDialog({ open, onClose, content, params, imageUrl, m
     }
   }
 
-  async function handleDownloadImage(key: PlatformKey) {
-    if (!imageUrl) {
+  async function handleDownloadImages(key: PlatformKey) {
+    if (imageUrls.length === 0) {
       setNotice("当前没有可分发图片，将只分发文案。");
       return;
     }
     try {
-      const file = await fetchImageFile(imageUrl);
-      const url = URL.createObjectURL(file);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `colorsense-${key}.${file.name.split(".").pop() ?? "jpg"}`;
-      link.click();
-      URL.revokeObjectURL(url);
-      setNotice("图片已下载，可到对应平台上传配图。");
+      for (const [index, imageUrl] of imageUrls.entries()) {
+        const file = await fetchImageFile(imageUrl);
+        const url = URL.createObjectURL(file);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `colorsense-${key}-${index + 1}.${file.name.split(".").pop() ?? "jpg"}`;
+        link.click();
+        URL.revokeObjectURL(url);
+      }
+      setNotice(`已下载 ${imageUrls.length} 张图片，可到对应平台上传配图。`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "图片下载失败，请稍后重试。");
     }
@@ -172,20 +171,18 @@ export function DistributionDialog({ open, onClose, content, params, imageUrl, m
     setSiteState("submitting");
     try {
       const copy = copies.community;
-      let media: PostMediaItem[] = [];
-      if (imageUrl) {
+      const media: PostMediaItem[] = [];
+      for (const [index, imageUrl] of imageUrls.entries()) {
         const file = await fetchImageFile(imageUrl);
         const asset = await uploadCommunityMedia(file);
-        media = [
-          {
-            url: asset.url,
-            alt: (copy.title || "穿搭图片").slice(0, 160),
-            width: asset.width,
-            height: asset.height,
-            order: 0,
-            isAiGenerated: mode === "ai",
-          },
-        ];
+        media.push({
+          url: asset.url,
+          alt: `${copy.title || "穿搭图片"}${index > 0 ? ` ${index + 1}` : ""}`.slice(0, 160),
+          width: asset.width,
+          height: asset.height,
+          order: index,
+          isAiGenerated: mode === "ai",
+        });
       }
       const result = await submitCommunityPost({
         title: copy.title.trim() || undefined,
@@ -237,7 +234,7 @@ export function DistributionDialog({ open, onClose, content, params, imageUrl, m
 
         <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px]">
           <span className="rounded-full bg-[#eef6ff] px-2.5 py-1 font-semibold text-[#181698]">
-            {imageUrl ? "将附带 1 张图片" : "无图片，仅分发文案"}
+            {imageUrls.length > 0 ? `将附带 ${imageUrls.length} 张图片` : "无图片，仅分发文案"}
           </span>
           <span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-500">
             外部平台已标记 {publishedCount}/{externalPlatforms.length}
@@ -340,6 +337,16 @@ export function DistributionDialog({ open, onClose, content, params, imageUrl, m
                     {!hasLink ? " · 需在微信 App 内发布" : ""}
                   </div>
 
+                  {platform.key === "xiaohongshu" && onOpenXhsPublish && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenXhsPublish(copy)}
+                      className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#181698] px-2 py-2 text-[11px] font-semibold text-white hover:bg-[#2320b8]"
+                    >
+                      <Send className="h-3 w-3" />笔记预览与发布
+                    </button>
+                  )}
+
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <button
                       type="button"
@@ -351,11 +358,11 @@ export function DistributionDialog({ open, onClose, content, params, imageUrl, m
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDownloadImage(platform.key)}
-                      disabled={!imageUrl}
+                      onClick={() => handleDownloadImages(platform.key)}
+                      disabled={imageUrls.length === 0}
                       className="inline-flex items-center gap-1 rounded-lg border border-[#81bfe9]/35 bg-white px-2 py-1.5 text-[11px] font-semibold text-[#181698] hover:bg-[#eef6ff] disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      <Download className="h-3 w-3" />下载图片
+                      <Download className="h-3 w-3" />下载图片{imageUrls.length > 1 ? `(${imageUrls.length})` : ""}
                     </button>
                     <button
                       type="button"

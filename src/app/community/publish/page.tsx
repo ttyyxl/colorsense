@@ -151,12 +151,21 @@ export default function CommunityPublishPage() {
     const handoff = consumeCommunityHandoff();
     const images = consumeCommunityHandoffImages();
     if (images.length > 0) setHandoffFiles(images);
-    if (handoff && !content.trim()) setContent(handoff);
-    if (handoff || images.length > 0) {
-      const parts = [handoff ? "文案" : "", images.length > 0 ? `${images.length} 张图片` : ""].filter(Boolean);
-      setHandoffNotice(`已从创作工作台带入${parts.join("和")}，可继续编辑后发布。`);
+    if (handoff) {
+      if (!content.trim()) setContent(handoff.content);
+      if (!title.trim() && handoff.title) setTitle(handoff.title);
+      if (tags.length === 0 && handoff.tags.length > 0) setTags(handoff.tags);
     }
-  }, [authLoading, isAuthenticated, uid, draftHydratedForUid, handoffConsumedForUid, content]);
+    if (handoff || images.length > 0) {
+      const parts = [
+        handoff ? "文案" : "",
+        handoff?.title ? "标题" : "",
+        handoff?.tags.length ? "话题" : "",
+        images.length > 0 ? `${images.length} 张图片` : "",
+      ].filter(Boolean);
+      setHandoffNotice(`已从创作工作台带入${parts.join("、")}，可继续编辑后发布。`);
+    }
+  }, [authLoading, isAuthenticated, uid, draftHydratedForUid, handoffConsumedForUid, content, title, tags]);
 
   // Debounced per-UID draft save (strips any blob/base64, records pending local files flag).
   useEffect(() => {
