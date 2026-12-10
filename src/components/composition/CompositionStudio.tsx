@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { motion, useReducedMotion } from "framer-motion";
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Info, Loader2, Sparkles, Undo2, Redo2, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Info, Loader2, Undo2, Redo2, RotateCcw, Trash2, SlidersHorizontal, Layers, Palette, X } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { demoWardrobeProvider, type WardrobeProvider, type WardrobeSnapshot } from "@/lib/composition/demo-assets";
 import { CATEGORY_LABELS } from "@/lib/composition/selection";
@@ -12,7 +13,8 @@ import { CompositionPersistence } from "./CompositionPersistence";
 import { hydrateComposition } from "@/lib/composition/persistence/mapping";
 import type { SavedComposition } from "@/lib/composition/persistence/contracts";
 import { LayerStrip } from "./LayerStrip";
-import { createEditorState, currentCanvas, editorReducer, isEditorDirty, selectionForCanvas } from "@/lib/composition/editor";
+import { createEditorState, currentCanvas, isEditorDirty, selectionForCanvas } from "@/lib/composition/editor";
+import { createStudioUIState, studioUIReducer } from "@/lib/composition/studio-ui";
 import styles from "./StudioTools.module.css";
 import { RotationControls } from "./RotationControls";
 import { BackgroundSettings } from "./BackgroundSettings";
@@ -38,17 +40,15 @@ export function CompositionStudio({ provider = demoWardrobeProvider }: { provide
     <main className="home-dashboard-shell min-h-screen text-[var(--color-primary-deep)]">
       <Navbar />
       <div className="mx-auto max-w-[1360px] px-4 pb-10 pt-6 sm:px-6 sm:pb-14 sm:pt-8">
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-3 text-xs">
           <Link href="/wardrobe" className="inline-flex items-center gap-2 text-[#8290a2] hover:text-[#25395a]"><ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />返回我的衣橱</Link>
-          <span className="text-[#9ca6b1]">个人创作空间 <span className="mx-2">/</span> 搭配创作</span>
         </div>
         <header className="mb-5 mt-7 flex flex-wrap items-end justify-between gap-4 sm:mb-6">
           <div>
             <p className="text-[10px] font-semibold tracking-[.24em] text-[#8fa3bb]">THE OUTFIT STUDIO</p>
             <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[var(--color-primary-deep)] sm:text-4xl">把喜欢，搭在一起。</h1>
-            <p className="mt-3 text-sm leading-6 text-[#8b97a7]">滑动选衣，发现属于你的组合。这里不需要人台，也不需要全身照片。</p>
+            <p className="mt-3 text-sm leading-6 text-[#8b97a7]">从衣橱选衣，自由组合属于你的搭配。</p>
           </div>
-          <p className="inline-flex items-center gap-1.5 text-[11px] text-[#a0aab5]"><Sparkles className="h-3 w-3" aria-hidden="true" /> 双搭配对比与 Moodboard · 后续支持</p>
         </header>
         {wardrobe ? (
           <ReadyStudio key={wardrobe.ownerUserId + ":" + attempt} wardrobe={wardrobe} />
@@ -67,11 +67,19 @@ export function CompositionStudio({ provider = demoWardrobeProvider }: { provide
 }
 
 function ReadyStudio({ wardrobe: providerWardrobe }: { wardrobe: WardrobeSnapshot }) {
+  const reducedMotion = useReducedMotion();
   const [wardrobe, setEditingWardrobe] = useState(providerWardrobe);
   const [compositionTitle, setCompositionTitle] = useState("今日搭配");
   const [resourceNotice, setResourceNotice] = useState("");
-  const [state, dispatch] = useReducer(editorReducer, wardrobe, (data) => createEditorState(data.ownerUserId, data.assets));
+  const [state, dispatch] = useReducer(studioUIReducer, wardrobe, (data) => createStudioUIState(data.ownerUserId, data.assets));
   const [rotationPreview, setRotationPreview] = useState<{ itemId: string; rotation: number } | null>(null);
+  const [activeTool, setActiveTool] = useState<"material" | "layers" | "background" | null>(null);
+  const [gestureEpoch, setGestureEpoch] = useState(0);
+  function changeTool(tool: typeof activeTool) {
+    setRotationPreview(null);
+    setGestureEpoch(value => value + 1);
+    setActiveTool(current => current === tool ? null : tool);
+  }
   function loadComposition(record:SavedComposition) {
     const restored=hydrateComposition(record,providerWardrobe);
     setEditingWardrobe(restored.wardrobe);
@@ -95,12 +103,12 @@ function ReadyStudio({ wardrobe: providerWardrobe }: { wardrobe: WardrobeSnapsho
       {wardrobe.mode === "demo" && (
         <div role="note" className="mb-5 flex items-start gap-2.5 rounded-2xl bg-[#edf3f9] px-4 py-3 text-xs leading-5 text-[#70839c]">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div><strong className="font-medium">当前为演示衣橱，尚未连接真实衣橱数据</strong><span className="ml-1.5">示例素材不代表你的真实资产；心愿单品会标记「未拥有」。</span></div>
+          <div><strong className="font-medium">当前展示的是示例衣橱，您可以先体验搭配创作。</strong><span className="ml-1.5">示例素材不代表您的真实衣物；心愿单品会标记「未拥有」。</span></div>
         </div>
       )}
       <div className={styles.workspace + " glass-card-strong rounded-[28px] p-3 sm:p-5"}>
         <div className={styles.toolbar + " glass-card mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3"}>
-          <div className="min-w-0 max-w-full"><h2 className="break-words text-sm font-semibold">{compositionTitle} · LOOK 01</h2><p role="status" className="mt-1 text-xs text-slate-500">{dirty ? "当前作品尚未保存" : state.saved ? "当前布局已保存，图片请查看最近保存版本" : "从衣橱选一件，开始本次创作"}</p></div>
+          <div className="min-w-0 max-w-full"><h2 className="break-words text-sm font-semibold">{compositionTitle} · LOOK 01</h2><p role="status" className="mt-1 text-xs text-slate-500">{dirty ? "当前作品尚未保存" : state.saved ? "已保存到我的搭配" : "从衣橱选一件，开始本次创作"}</p></div>
           <div className="flex max-w-full flex-wrap gap-2 text-xs">
             <button type="button" disabled={!state.past.length} onClick={() => dispatch({ type: "undo" })} className="inline-flex rounded-full bg-slate-100 px-4 py-2 disabled:opacity-30"><Undo2 className="h-3.5 w-3.5" />撤销</button>
             <button type="button" disabled={!state.future.length} onClick={() => dispatch({ type: "redo" })} className="inline-flex rounded-full bg-slate-100 px-4 py-2 disabled:opacity-30"><Redo2 className="h-3.5 w-3.5" />重做</button>
@@ -108,16 +116,26 @@ function ReadyStudio({ wardrobe: providerWardrobe }: { wardrobe: WardrobeSnapsho
             <CompositionPersistence state={state} wardrobe={wardrobe} dirty={dirty} dispatch={dispatch} onLoad={loadComposition} onTitle={setCompositionTitle} onNew={()=>{setEditingWardrobe(providerWardrobe);setResourceNotice("");dispatch({type:"load",document:createEditorState(providerWardrobe.ownerUserId,providerWardrobe.assets).document,assets:providerWardrobe.assets});}} />
           </div>
         </div>
-        {resourceNotice && <p role="alert" className="mb-3 px-2 text-xs leading-5 text-amber-800">资源不可用，布局已保留：{resourceNotice}</p>}
+        {resourceNotice && <p role="alert" className="mb-3 px-2 text-xs leading-5 text-amber-800">部分单品暂时无法显示，原搭配位置已保留。</p>}
         {state.notice && <p role="alert" className="mb-3 px-2 text-xs text-amber-700">{state.notice}</p>}
-        <div className={styles.layout}>
-          <div className="min-w-0">
-          <CollagePreview selection={selection} visuals={wardrobe.visuals} canvasId={state.activeCanvasId} canvas={canvas} selectedItemId={state.selectedItemId} dispatch={dispatch} rotationPreview={rotationPreview} />
-          <LayerStrip items={canvas.items} wardrobe={wardrobe} selectedItemId={state.selectedItemId} onSelect={(itemId) => dispatch({ type: "focus", itemId })} />
+        <div className={styles.layout} data-panel-open={Boolean(activeTool)}>
+          <aside aria-label="我的衣橱" className={styles.wardrobePanel + " glass-card flex min-h-0 flex-col rounded-2xl p-3"}>
+        <div className="wardrobe-content mx-2 mb-1 mt-3 flex min-h-0 flex-1 flex-col border-t border-[#edf0f3] pt-3 sm:mx-3">
+          <WardrobePicker wardrobe={wardrobe} category={state.category} filter={state.filter} selection={selection}
+            onCategory={(category) => dispatch({ type: "category", category })}
+            onFilter={(filter) => dispatch({ type: "filter", filter })}
+            onSelect={(asset) => dispatch({ type: "select", asset })} />
+        </div>
+          </aside>
+          <div className={styles.canvasColumn}>
+          <CollagePreview selection={selection} visuals={wardrobe.visuals} canvasId={state.activeCanvasId} canvas={canvas} selectedItemId={state.selectedItemId} dispatch={dispatch} rotationPreview={rotationPreview} gestureEpoch={gestureEpoch} backgroundChosen={state.backgroundChoices.get(canvas)} />
+
           </div>
-          <aside aria-label="当前素材编辑与背景" className={styles.tools + " glass-card rounded-2xl p-3 sm:p-4"}>
-            <h2 className={styles.panelHeading + " text-sm font-semibold"}>当前素材编辑</h2>
-            <p className="mt-2 text-[11px] text-slate-500">从画布或下方图层卡片选择素材。</p>
+          <aside aria-label="创作工具" className={styles.tools} data-panel-open={Boolean(activeTool)}>
+            {activeTool && <motion.section initial={{ opacity: 0, x: reducedMotion ? 0 : 6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: reducedMotion ? 0 : 0.14 }} key={activeTool} id={"studio-panel-" + activeTool} aria-labelledby="studio-panel-heading" className={styles.toolPanel + " glass-card rounded-2xl p-4"} onKeyDown={event => { if (event.key === "Escape") { changeTool(null); document.getElementById("studio-tool-" + activeTool)?.focus(); } }}>
+            <div className="flex items-center justify-between gap-2"><h2 id="studio-panel-heading" className="text-sm font-semibold">{activeTool === "material" ? "素材调整" : activeTool === "layers" ? "图层管理" : "画布背景"}</h2><button type="button" aria-label="关闭工具面板" className="flex h-10 w-10 items-center justify-center" onClick={() => { changeTool(null); document.getElementById("studio-tool-" + activeTool)?.focus(); }}><X className="h-4 w-4" /></button></div>
+            {activeTool === "material" && <>
+            <p className="mt-2 text-[11px] leading-5 text-slate-500">点击画布或图层选择素材；从衣橱选择同类单品即可替换。</p>
             {activeItem && <div className="mt-4 rounded-2xl border border-[#e5edf4] bg-white/60 p-3 text-xs">
               <p className="font-medium">{selection[activeItem.category]?.name} · {CATEGORY_LABELS[activeItem.category]}{activeItem.locked ? " · 已锁定" : ""}</p>
               <p className="mt-3 text-[11px] text-[#6d8199]">位置与等比缩放 · 在画布拖动</p>
@@ -127,24 +145,22 @@ function ReadyStudio({ wardrobe: providerWardrobe }: { wardrobe: WardrobeSnapsho
                 <button type="button" aria-label="放大服装" disabled={activeItem.locked || activeItem.scale >= 2.25} onClick={() => dispatch({ type: "transform", itemId: activeItem.itemId, scale: activeItem.scale + 0.1 })} className="h-10 w-10 rounded-xl bg-white text-lg disabled:opacity-30">+</button>
               </div>
               <RotationControls key={activeItem.itemId} item={activeItem} dispatch={dispatch} onPreview={setRotationPreview} />
-              <p className="mb-2 mt-3 text-[11px] text-[#6d8199]">图层顺序</p>
-              <div className="mt-2 grid grid-cols-2 gap-2">{([['top', '置于顶层'], ['bottom', '置于底层'], ['up', '上移一层'], ['down', '下移一层']] as const).map(([direction, label]) => <button type="button" key={direction} disabled={activeItem.locked} onClick={() => dispatch({ type: "layer", itemId: activeItem.itemId, direction })} className="min-h-10 rounded-lg bg-white disabled:opacity-30">{label}</button>)}</div>
               <div className="mt-2 flex justify-between gap-2"><button type="button" onClick={() => dispatch({ type: "lock", itemId: activeItem.itemId })} className="min-h-10">{activeItem.locked ? "解锁素材" : "锁定素材"}</button><button type="button" disabled={activeItem.locked} onClick={() => dispatch({ type: "remove", itemId: activeItem.itemId })} className="inline-flex min-h-10 items-center gap-1 text-rose-600 disabled:opacity-30"><Trash2 className="h-3.5 w-3.5" />移除素材</button></div>
             </div>}
-            {!activeItem && <p className="mt-4 rounded-xl bg-blue-50/70 p-4 text-xs leading-6 text-slate-500">尚未选中素材。点击画布中的服装或左侧下方的图层卡片，开始调整；也可以直接设置画布背景。</p>}
-            <BackgroundSettings canvas={canvas} dispatch={dispatch} />
-            <p className="mt-5 text-[11px] leading-5 text-slate-400">布局与私人封面、预览可保存至云端；本地背景图片暂不持久化。离开前请留意未保存提醒。</p>
+            {!activeItem && <p className="mt-4 rounded-xl bg-blue-50/70 p-4 text-xs leading-6 text-slate-500">尚未选中素材。点击画布中的服装或在图层面板选择单品，开始调整。</p>}
+            </>}
+            {activeTool === "layers" && <LayerStrip items={canvas.items} wardrobe={wardrobe} selectedItemId={state.selectedItemId} onSelect={(itemId) => dispatch({ type: "focus", itemId })} dispatch={dispatch} />}
+            {activeTool === "background" && <BackgroundSettings canvas={canvas} dispatch={dispatch} onReset={() => dispatch({ type: "background-default" })} />}
+            </motion.section>}
+            <div role="toolbar" aria-label="画布工具" aria-orientation="vertical" className={styles.toolRail + " glass-card rounded-2xl"}>
+              {([{ id: "material", label: "素材调整", icon: SlidersHorizontal }, { id: "layers", label: "图层管理", icon: Layers }, { id: "background", label: "画布背景", icon: Palette }] as const).map(({ id, label, icon: Icon }) => <div key={id} className={styles.toolEntry}><button id={"studio-tool-" + id} type="button" aria-label={label} aria-expanded={activeTool === id} aria-controls={activeTool === id ? "studio-panel-" + id : undefined} onPointerDown={() => { setRotationPreview(null); setGestureEpoch(value => value + 1); }} onClick={() => changeTool(id)} className={styles.toolButton}><Icon className="h-5 w-5" aria-hidden="true" /></button><span role="tooltip" className={styles.tooltip}>{label}</span></div>)}
+            </div>
           </aside>
         </div>
-        <div className="mx-2 mb-1 mt-6 border-t border-[#edf0f3] pt-6 sm:mx-3">
-          <WardrobePicker wardrobe={wardrobe} category={state.category} filter={state.filter} selection={selection}
-            onCategory={(category) => dispatch({ type: "category", category })}
-            onFilter={(filter) => dispatch({ type: "filter", filter })}
-            onSelect={(asset) => dispatch({ type: "select", asset })} />
-        </div>
+
       </div>
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2 px-2 text-[11px] text-[#9aa6b4]">
-        <span>切换分类或筛选保留当前搭配；已保存布局可从“我的搭配”打开，本地背景图片暂不能持久化。</span>
+        <span>切换分类或筛选保留当前搭配；已保存布局可从“我的搭配”打开，自选背景图片暂不能保存。</span>
         <Link href="/wardrobe" className="inline-flex items-center gap-1 hover:text-[#578af4]">回到衣橱管理单品 <ArrowUpRight className="h-3 w-3" aria-hidden="true" /></Link>
       </div>
       <dialog ref={dialog} aria-labelledby="replace-outfit-title"

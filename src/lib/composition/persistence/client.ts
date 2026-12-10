@@ -15,7 +15,7 @@ export async function compositionRequest<T>(path: string, method = "GET", body?:
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload?.success) {
         const code = payload?.error?.code;
-        throw Error(code === "CONFLICT" ? "版本或重复请求内容冲突。请刷新我的搭配核实后重新打开，避免覆盖其他修改。" : code === "AUTH_REQUIRED" ? "登录已失效，请重新登录。" : code === "FORBIDDEN" ? "无权使用这些素材或资源，待资源维护成员确认。" : code === "NOT_FOUND" ? "作品不存在、已删除或无权访问。" : code === "RESOURCE_UNAVAILABLE" ? "作品结构版本或资源已失效。" : code === "VALIDATION_ERROR" ? "名称或画布数据无效，请检查。" : "数据库服务暂不可用；请确认D04迁移和服务端配置已完成。未标记保存成功。");
+        throw Error(code === "CONFLICT" ? "版本或重复请求内容冲突。请刷新我的搭配核实后重新打开，避免覆盖其他修改。" : code === "AUTH_REQUIRED" ? "登录已失效，请重新登录。" : code === "FORBIDDEN" ? "您暂时无权使用这些素材。" : code === "NOT_FOUND" ? "作品不存在、已删除或无权访问。" : code === "RESOURCE_UNAVAILABLE" ? "作品结构版本或资源已失效。" : code === "VALIDATION_ERROR" ? "名称或画布数据无效，请检查。" : "保存服务暂时不可用，请稍后重试；尚未确认保存成功。");
     }
     return payload.data as T;
 }

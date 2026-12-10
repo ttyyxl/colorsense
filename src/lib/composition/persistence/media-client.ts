@@ -7,7 +7,7 @@ async function authenticatedFetch(input: string, init?: RequestInit) {
 }
 
 export class MediaSaveUncertain extends Error {
-    constructor() { super("保存结果尚未确认，请回查或重试同一操作；不要重新新建作品。候选图片不会自动删除。"); }
+    constructor() { super("保存结果尚未确认，请回查或重试同一操作；不要重新新建作品。请先核对我的搭配，避免重复保存。"); }
 }
 function committed(value: unknown, input: MediaStatusInput) {
     const saved = SavedCompositionSchema.parse(value);
@@ -33,7 +33,7 @@ export async function saveCompositionImages(input: MediaSaveInput, images: { cov
         // Concurrent identical attempts may return CONFLICT while the winning attempt commits.
         const found = await checkMediaSave({ operationId: input.operationId, clientRequestId: input.clientRequestId, compositionId: input.compositionId }, undefined, fetcher);
         if (found) return found;
-        if (result?.error?.code === "CONFLICT") throw Error("作品版本或并发保存冲突，请先回查原操作及服务器作品；候选图片暂不删除。");
+        if (result?.error?.code === "CONFLICT") throw Error("作品版本或并发保存冲突，请先回查原操作及服务器作品；请重新打开最新版本后继续。");
         if (["VALIDATION_ERROR", "AUTH_REQUIRED", "FORBIDDEN", "NOT_FOUND"].includes(result?.error?.code))
             throw Error(result.error.code === "VALIDATION_ERROR" ? "图片或布局无效，未确认保存。" : "登录或作品权限校验失败，未确认保存。");
         throw new MediaSaveUncertain();
